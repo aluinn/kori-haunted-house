@@ -1,0 +1,211 @@
+import './style.css';
+import * as audio from './audio';
+import { SHOP_URL } from './config';
+import type { Studio } from './character/studio';
+import type { Game } from './game/game';
+import { loadImage, playIntro } from './intro/intro';
+import { saveSettings, settings } from './settings';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+const gate = $('gate');
+const menu = $('menu');
+const canvas = $<HTMLCanvasElement>('intro');
+const skipButton = $<HTMLButtonElement>('skip');
+const enter = $<HTMLButtonElement>('enter');
+const notice = $('notice');
+const startButton = $<HTMLButtonElement>('start');
+const gameCanvas = $<HTMLCanvasElement>('game');
+const gameUi = $('game-ui');
+const pauseScreen = $('pause');
+
+$<HTMLAnchorElement>('shop').href = SHOP_URL;
+
+// Volume and flashing controls appear on two screens; keep them in step.
+const volumeInputs = document.querySelectorAll<HTMLInputElement>('[data-setting="volume"]');
+const reduceInputs = document.querySelectorAll<HTMLInputElement>('[data-setting="reduce"]');
+function syncSettings() {
+  volumeInputs.forEach((el) => (el.value = String(Math.round(settings.volume * 100))));
+  reduceInputs.forEach((el) => (el.checked = settings.reduceFlashing));
+  document.body.classList.toggle('calm', settings.reduceFlashing);
+}
+volumeInputs.forEach((el) =>
+  el.addEventListener('input', () => {
+    settings.volume = Number(el.value) / 100;
+    audio.applyVolume();
+    saveSettings();
+    syncSettings();
+  }),
+);
+reduceInputs.forEach((el) =>
+  el.addEventListener('change', () => {
+    settings.reduceFlashing = el.checked;
+    saveSettings();
+    syncSettings();
+  }),
+);
+syncSettings();
+
+let logo: HTMLImageElement;
+let skipIntro: (() => void) | null = null;
+
+async function runIntro() {
+  audio.unlockAudio();
+  gate.hidden = true;
+  menu.hidden = true;
+  canvas.hidden = false;
+  skipButton.hidden = false;
+  canvas.style.opacity = '1';
+
+  const intro = playIntro(canvas, logo);
+  skipIntro = intro.skip;
+  // The menu sits behind the canvas so the final fade can reveal it.
+  menu.hidden = false;
+  menu.inert = true;
+  showControls(false);
+  await intro.done;
+
+  skipIntro = null;
+  canvas.hidden = true;
+  skipButton.hidden = true;
+  menu.inert = false;
+  audio.setDroneLevel(0.09);
+  $('start').focus();
+}
+
+function showControls(show: boolean) {
+  $('controls').hidden = !show;
+  $('menu-buttons').hidden = show;
+  notice.textContent = '';
+}
+
+enter.addEventListener('click', () => void runIntro());
+skipButton.addEventListener('click', () => skipIntro?.());
+// Old-console style: up and down move through the menu.
+window.addEventListener('keydown', (e) => {
+  const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+  if (!step) return;
+  const list = !pauseScreen.hidden ? pauseScreen : !menu.hidden && !$('menu-buttons').hidden ? $('menu-buttons') : null;
+  if (!list) return;
+  const items = [...list.querySelectorAll<HTMLElement>('.big')];
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  e.preventDefault();
+  items[at < 0 ? 0 : (at + step + items.length) % items.length].focus();
+});
+window.addEventListener('keydown', (e) => {
+  if (skipIntro && ['Escape', 'Enter', ' '].includes(e.key)) {
+    e.preventDefault();
+    skipIntro();
+  } else if (e.key === 'Escape' && !$('studio').hidden) {
+    closeStudio();
+  } else if (e.key === 'Escape' && !$('controls').hidden) {
+    showControls(false);
+  }
+});
+
+// The 3D code is fetched in the background so the entry screen appears quickly.
+const gameModule = import('./game/game');
+let game: Promise<Game> | null = null;
+
+function showPause(show: boolean) {
+  pauseScreen.hidden = !show;
+  if (show) $('resume').focus();
+}
+
+async function startGame() {
+  startButton.disabled = true;
+  notice.textContent = 'Opening the gate…';
+  try {
+    game ??= gameModule.then(({ createGame }) =>
+      createGame(gameCanvas, {
+        pauseRequested: () => {
+          void game?.then((g) => g.pause());
+          showPause(true);
+        },
+        roomChanged: (name) => ($('room').textContent = name),
+        cinematicEnded: () => {
+          skipIntro = null;
+          skipButton.hidden = true;
+          gameUi.hidden = false;
+        },
+      }),
+    );
+    const g = await game;
+    gameCanvas.hidden = false;
+    await g.start();
+    menu.hidden = true;
+    gameUi.hidden = true;
+    skipButton.hidden = false;
+    skipIntro = () => g.skipCinematic();
+    showPause(false);
+    startButton.blur();
+    notice.textContent = '';
+  } catch (error) {
+    console.error(error);
+    game = null;
+    gameCanvas.hidden = true;
+    notice.textContent = 'Could not start the 3D game. Try refreshing, or use an up-to-date Chrome.';
+  }
+  startButton.disabled = false;
+}
+
+startButton.addEventListener('click', () => void startGame());
+
+let studio: Promise<Studio> | null = null;
+function closeStudio() {
+  void studio?.then((s) => s.close());
+  $('studio').hidden = true;
+  menu.hidden = false;
+  $('customise').focus();
+}
+$('customise').addEventListener('click', () => {
+  menu.hidden = true;
+  $('studio').hidden = false;
+  studio ??= import('./character/studio').then(({ createStudio }) =>
+    createStudio($<HTMLCanvasElement>('studio-view'), $('studio-options'), $('studio-status')),
+  );
+  studio
+    .then((s) => {
+      if (!$('studio').hidden) s.open();
+    })
+    .catch((error) => {
+      console.error(error);
+      studio = null;
+      $('studio-status').textContent = 'Could not open the 3D preview. Try refreshing the page.';
+    });
+});
+$('studio-done').addEventListener('click', closeStudio);
+$('resume').addEventListener('click', () => {
+  showPause(false);
+  $('resume').blur();
+  void game?.then((g) => g.resume());
+});
+$('quit').addEventListener('click', () => {
+  void game?.then((g) => g.stop());
+  showPause(false);
+  gameCanvas.hidden = true;
+  gameUi.hidden = true;
+  skipButton.hidden = true;
+  skipIntro = null;
+  menu.hidden = false;
+  startButton.focus();
+});
+$('show-controls').addEventListener('click', () => {
+  showControls(true);
+  $('back').focus();
+});
+$('back').addEventListener('click', () => {
+  showControls(false);
+  $('show-controls').focus();
+});
+$('replay').addEventListener('click', () => void runIntro());
+
+loadImage(`${import.meta.env.BASE_URL}assets/intro_logo_red_metal.png`)
+  .then((img) => {
+    logo = img;
+    enter.disabled = false;
+    enter.textContent = 'Click to begin';
+  })
+  .catch(() => {
+    enter.textContent = 'Could not load - refresh the page';
+  });

@@ -1,0 +1,23 @@
+{
+  "name": "kori-haunted-house",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "characters": "/Applications/Blender.app/Contents/MacOS/Blender -b -noaudio --python-exit-code 1 --python art/build_characters.py",
+    "test": "node --test tests/*.test.ts",
+    "forest": "sh art/copy_textures.sh && /Applications/Blender.app/Contents/MacOS/Blender -b -noaudio --factory-startup --python-exit-code 1 --python art/build_forest.py"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

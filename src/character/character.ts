@@ -1,0 +1,317 @@
+// Loads a built character and dresses it according to a Look.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { WARDROBE } from '../config';
+import { SKINS, type Look } from './look';
+
+const BASE = `${import.meta.env.BASE_URL}models/characters/`;
+export type Clip = 'idle' | 'walk' | 'run' | 'attack';
+
+const images = new Map<string, Promise<HTMLImageElement>>();
+function image(url: string): Promise<HTMLImageElement> {
+  let found = images.get(url);
+  if (!found) {
+    const img = new Image();
+    img.src = BASE + url;
+    found = img.decode().then(() => img);
+    images.set(url, found);
+    found.catch(() => images.delete(url));
+  }
+  return found;
+}
+
+function canvas(size: number) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  return c;
+}
+
+function texture(source: HTMLImageElement | HTMLCanvasElement, colour = true): THREE.Texture {
+  const t = source instanceof HTMLImageElement ? new THREE.Texture(source) : new THREE.CanvasTexture(source);
+  t.flipY = false; // glTF texture coordinates
+  if (colour) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Fine vertical streaks that give the modelled spikes the look of gelled hair. */
+function strandTexture(): THREE.Texture {
+  const c = canvas(512);
+  const g = c.getContext('2d')!;
+  let seed = 11;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  g.fillStyle = '#9a9a9a';
+  g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 2600; i++) {
+    const shade = Math.floor(40 + random() * 215);
+    g.fillStyle = `rgba(${shade},${shade},${shade},0.55)`;
+    g.fillRect(random() * 512, random() * 512 - 100, 0.6 + random() * 1.6, 60 + random() * 260);
+  }
+  // Darker at the roots.
+  const fade = g.createLinearGradient(0, 0, 0, 512);
+  fade.addColorStop(0, 'rgba(0,0,0,0.5)');
+  fade.addColorStop(0.45, 'rgba(0,0,0,0)');
+  g.fillStyle = fade;
+  g.fillRect(0, 0, 512, 512);
+  const t = texture(c);
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
+/** Washed black cotton fleece. */
+function fleeceTexture(): THREE.Texture {
+  const c = canvas(512);
+  const g = c.getContext('2d')!;
+  let seed = 23;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  g.fillStyle = '#29282c';
+  g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 22000; i++) {
+    const shade = Math.floor(20 + random() * 44);
+    g.fillStyle = `rgba(${shade},${shade},${shade + 2},0.6)`;
+    g.fillRect(random() * 512, random() * 512, 2, 2);
+  }
+  const t = texture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(6, 6);
+  return t;
+}
+
+/** Edging colour for each product. */
+const TRIM: Record<string, number> = {
+  'black-zip-up': 0x302e34,
+  'leopard-print-waffle-hoodie': 0x26211f,
+  'kori-henley': 0x6f6f70,
+  'grey-wash-hoodie': 0xc4c3c3,
+  'kori-music-jeans': 0x2f3c40,
+  'fleece-drawstring-straight-leg-sweatpants': 0x1d1c1f,
+  'grey-wash-sweatpants': 0xc4c3c3,
+};
+
+/** A solid colour, visible only where the grey mask is white. */
+function inked(mask: HTMLImageElement, size: number, colour: string, strength: number): HTMLCanvasElement {
+  const c = canvas(size);
+  const g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(mask, 0, 0, size, size);
+  const data = g.getImageData(0, 0, size, size);
+  const rgb = new THREE.Color(colour).getHex(); // sRGB, as the canvas expects
+  for (let i = 0; i < data.data.length; i += 4) {
+    data.data[i + 3] = data.data[i] * strength;
+    data.data[i] = (rgb >> 16) & 255;
+    data.data[i + 1] = (rgb >> 8) & 255;
+    data.data[i + 2] = rgb & 255;
+  }
+  g.putImageData(data, 0, 0);
+  return c;
+}
+
+export interface Character {
+  root: THREE.Group; // faces -z, feet at the origin
+  headHeight: number; // of the head joint, for framing the camera
+  apply(look: Look, bare?: boolean): Promise<void>;
+  play(clip: Clip, speed?: number): void;
+  update(dt: number): void;
+  setOpacity(opacity: number): void;
+  dispose(): void;
+}
+
+export async function loadCharacter(sex: Look['sex']): Promise<Character> {
+  const gltf = await new GLTFLoader().loadAsync(`${BASE}${sex}.glb`);
+  const model = gltf.scene;
+  model.rotation.y = Math.PI;
+  const root = new THREE.Group();
+  root.add(model);
+
+  const [topMap, topNormal, shoeMap, shoeNormal, longMap, browMap, lashMap] = await Promise.all(
+    ['top.jpg', 'top_normal.jpg', 'shoes.jpg', 'shoes_normal.jpg', 'hair_long.png', 'brows.png', 'lashes.png'].map((f) =>
+      image(`${sex}/${f}`).catch(() => null),
+    ),
+  );
+  const standard = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(p);
+  const maybe = (img: HTMLImageElement | null, colour = true) => (img ? texture(img, colour) : null);
+  const strands = strandTexture();
+  const fabric = fleeceTexture();
+  const logo = await image('../../assets/kori_logo_white.png');
+  const neckline = sex === 'female' ? await image(`${sex}/top_alpha.png`) : null;
+  const skinCanvas = canvas(2048);
+  const skinTexture = texture(skinCanvas);
+  const cards = (img: HTMLImageElement | null) =>
+    standard({ map: maybe(img), transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 0.7 });
+
+  const materials = {
+    skin: standard({ map: skinTexture, roughness: 0.62 }),
+    top: standard({ map: maybe(topMap), normalMap: maybe(topNormal, false), roughness: 0.9, side: THREE.DoubleSide, alphaMap: maybe(neckline, false), alphaTest: neckline ? 0.5 : 0 }),
+    shoes: standard({ map: maybe(shoeMap), normalMap: maybe(shoeNormal, false), roughness: 0.55 }),
+    eyes: standard({ roughness: 0.15, alphaTest: 0.5 }),
+    brows: cards(browMap),
+    lashes: cards(lashMap),
+    hairlong: cards(longMap),
+    hair: standard({ map: strands, roughness: 0.42, metalness: 0.05, side: THREE.DoubleSide }),
+    steel: standard({ color: 0xd7d9e2, roughness: 0.22, metalness: 0.9 }),
+    // Your logo file, exactly as supplied.
+    logo: standard({
+      map: maybe(logo), emissive: 0x555555, emissiveMap: maybe(logo), // keeps the print reading as white
+      transparent: true, alphaTest: 0.35, roughness: 0.85, side: THREE.DoubleSide,
+    }),
+  };
+
+  // One cloth and one edging material per product.
+  const wardrobe: Record<string, THREE.MeshStandardMaterial> = {};
+  await Promise.all(
+    WARDROBE.map(async ({ id }) => {
+      const cloth = standard({ roughness: 0.94, side: THREE.DoubleSide });
+      if (id === 'black-zip-up') {
+        cloth.map = cloth.bumpMap = fabric;
+        cloth.bumpScale = 1.2;
+      } else {
+        const map = texture(await image(`wear/${id}.jpg`));
+        if (id === 'leopard-print-waffle-hoodie') {
+          map.wrapS = map.wrapT = THREE.MirroredRepeatWrapping;
+          cloth.bumpMap = fabric;
+          cloth.bumpScale = 1;
+          cloth.color.setScalar(0.95);
+        }
+        cloth.map = map;
+        // Pale washes burn out under the lights unless they are held back a little.
+        if (id.startsWith('grey-wash')) cloth.color.setScalar(0.82);
+      }
+      wardrobe[`wear_${id}`] = cloth;
+      wardrobe[`trim_${id}`] = standard({ color: TRIM[id], roughness: 0.9 });
+    }),
+  );
+
+  // A tiny environment so metal has something to reflect, even in the dark house.
+  const sheen = canvas(64);
+  const sg = sheen.getContext('2d')!;
+  const sky = sg.createLinearGradient(0, 0, 0, 64);
+  sky.addColorStop(0, '#d8d8f0');
+  sky.addColorStop(0.5, '#4a3858');
+  sky.addColorStop(1, '#161018');
+  sg.fillStyle = sky;
+  sg.fillRect(0, 0, 64, 64);
+  const env = new THREE.CanvasTexture(sheen);
+  env.mapping = THREE.EquirectangularReflectionMapping;
+  env.colorSpace = THREE.SRGBColorSpace;
+  materials.steel.envMap = env;
+
+  const meshes: THREE.SkinnedMesh[] = [];
+  model.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh;
+    if (!mesh.isMesh) return;
+    meshes.push(mesh);
+    mesh.frustumCulled = false; // animated bounds are not tracked
+    const name = (mesh.material as THREE.Material).name as keyof typeof materials;
+    mesh.material = materials[name] ?? wardrobe[name] ?? materials.skin;
+  });
+  // A mesh with several parts loads as a group, so match on the parent's name too.
+  const named = (mesh: THREE.Object3D) => (mesh.name || mesh.parent?.name || '').replace(/_\d+$/, '');
+
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = new Map(gltf.animations.map((clip) => [clip.name as Clip, mixer.clipAction(clip)]));
+  let current: THREE.AnimationAction | null = null;
+
+  let version = 0;
+  async function apply(look: Look, bare = false) {
+    const mine = ++version;
+    const skin = SKINS.find((s) => s.id === look.skin)!;
+    const overlays: [string, string, number][] = [];
+    const stubble = look.hair === 'crop' ? 0.75 : look.hair === 'long' ? 0.25 : 0.45;
+    overlays.push(['scalp', new THREE.Color(look.hairColour).lerp(new THREE.Color('#191416'), 0.9).getStyle(), stubble]);
+    for (const area of look.tattoos) overlays.push([area, '#16232f', 0.84]);
+    if (look.makeup.includes('eyeliner')) overlays.push(['eyeliner', '#08060a', 0.9]);
+    if (look.makeup.includes('nails')) overlays.push(['nails', '#0a080c', 0.97]);
+
+    const [base, eye, ...masks] = await Promise.all([
+      image(`${sex}/skin_${skin.base}.jpg`),
+      image(`eyes/${look.eyes}.png`),
+      ...overlays.map(([name]) => image(`${sex}/mask_${name}.png`)),
+    ]);
+    if (mine !== version) return; // a newer choice arrived while loading
+
+    const g = skinCanvas.getContext('2d')!;
+    g.globalCompositeOperation = 'source-over';
+    g.drawImage(base, 0, 0, 2048, 2048);
+    g.globalCompositeOperation = 'multiply';
+    g.fillStyle = skin.tint;
+    g.fillRect(0, 0, 2048, 2048);
+    g.globalCompositeOperation = 'source-over';
+    overlays.forEach(([name, colour, strength], i) => {
+      const size = name === 'scalp' ? 1024 : 2048;
+      g.drawImage(inked(masks[i], size, colour, strength), 0, 0, 2048, 2048);
+    });
+    skinTexture.needsUpdate = true;
+
+    materials.eyes.map?.dispose();
+    materials.eyes.map = texture(eye);
+    materials.eyes.needsUpdate = true;
+    materials.hair.color.set(look.hairColour);
+    materials.hairlong.color.set(look.hairColour);
+    materials.brows.color.set(look.hairColour).lerp(new THREE.Color('#0e0a0a'), 0.75);
+    materials.lashes.color.set('#0a0708');
+
+    const weights: Record<string, number> = {};
+    if (look.build !== 'average') weights[look.build] = 1;
+    if (look.face !== 'natural') weights[look.face] = 1;
+    for (const mesh of meshes) {
+      const dictionary = mesh.morphTargetDictionary;
+      if (dictionary && mesh.morphTargetInfluences) {
+        for (const [key, index] of Object.entries(dictionary)) mesh.morphTargetInfluences[index] = weights[key] ?? 0;
+      }
+      const name = named(mesh);
+      if (name.startsWith('hair_')) mesh.visible = name === `hair_${look.hair}`;
+      else if (name.startsWith('pierce_')) mesh.visible = (look.piercings as string[]).includes(name.slice(7));
+      // Only the male body has a bare-chest view (there is no skin under the female top).
+      else if (name.startsWith('wear_')) {
+        const worn = (id: string) => name.startsWith(`wear_${id}_`);
+        mesh.visible = worn(look.bottom) || (worn(look.top) && !bare);
+      } else if (name === 'bottom') mesh.visible = look.bottom === 'basic';
+      else if (name === 'top') mesh.visible = look.top === 'basic' && !(bare && look.sex === 'male');
+      // Skin under the plain tee shows when something else is worn over that area.
+      else if (name === 'body_under') mesh.visible = look.sex === 'male' && (bare || look.top !== 'basic');
+      else if (name === 'body_collar') mesh.visible = look.top !== 'basic';
+    }
+  }
+
+  root.updateMatrixWorld(true);
+  const headHeight = model.getObjectByName('head')?.getWorldPosition(new THREE.Vector3()).y ?? 1.55;
+
+  return {
+    root,
+    headHeight,
+    apply,
+    play(clip, speed = 1) {
+      const next = actions.get(clip);
+      if (!next) return;
+      next.timeScale = speed;
+      if (next === current) return;
+      next.reset().setEffectiveWeight(1).play();
+      if (current) next.crossFadeFrom(current, 0.22, false);
+      current = next;
+    },
+    update: (dt) => mixer.update(dt),
+    setOpacity(opacity) {
+      root.visible = opacity > 0.05;
+      for (const material of [...Object.values(materials), ...Object.values(wardrobe)]) {
+        const cutout = material.alphaTest > 0 && material !== materials.eyes && material !== materials.top;
+        material.depthWrite = opacity >= 0.99 || cutout;
+        const faded = opacity < 1;
+        if (material.transparent !== (faded || cutout)) {
+          material.transparent = faded || cutout;
+          material.needsUpdate = true;
+        }
+        material.opacity = opacity;
+      }
+    },
+    dispose() {
+      mixer.stopAllAction();
+      for (const mesh of meshes) mesh.geometry.dispose();
+      for (const m of [...Object.values(materials), ...Object.values(wardrobe)]) {
+        m.map?.dispose();
+        m.normalMap?.dispose();
+        m.dispose();
+      }
+      env.dispose();
+    },
+  };
+}

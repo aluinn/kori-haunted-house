@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Kori Club</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <section id="gate" class="screen">
+      <button id="enter" class="big" disabled>Loading…</button>
+      <footer>
+        <label>Volume <input type="range" data-setting="volume" min="0" max="100" /></label>
+        <label>Reduce flashing <input type="checkbox" data-setting="reduce" /></label>
+      </footer>
+    </section>
+
+    <canvas id="intro" hidden></canvas>
+    <button id="skip" hidden>Skip ▸▸</button>
+
+    <main id="menu" class="screen" hidden>
+      <img class="logo" src="/assets/intro_logo_red_metal.png" alt="Kori Club" />
+
+      <nav id="menu-buttons">
+        <button id="start" class="big">Start</button>
+        <button id="customise" class="big">Customise</button>
+        <button id="show-controls" class="big">Controls</button>
+        <a id="shop" class="big" target="_blank" rel="noopener noreferrer">Shop</a>
+      </nav>
+
+      <div id="controls" class="panel" hidden>
+        <dl>
+          <dt>W A S D</dt><dd>Move</dd>
+          <dt>Mouse</dt><dd>Look</dd>
+          <dt>Shift</dt><dd>Sprint</dd>
+          <dt>E</dt><dd>Interact</dd>
+          <dt>F</dt><dd>Flashlight</dd>
+          <dt>Left click</dt><dd>Attack</dd>
+          <dt>M</dt><dd>Full map</dd>
+          <dt>Esc</dt><dd>Pause</dd>
+        </dl>
+        <button id="back" class="big">Back</button>
+      </div>
+
+      <p id="notice" role="status"></p>
+
+      <footer>
+        <label>Volume <input type="range" data-setting="volume" min="0" max="100" /></label>
+        <label>Reduce flashing <input type="checkbox" data-setting="reduce" /></label>
+        <button id="replay">Replay intro</button>
+      </footer>
+    </main>
+
+    <section id="studio" hidden aria-label="Customise your character">
+      <div id="studio-stage">
+        <canvas id="studio-view"></canvas>
+        <p id="studio-status" role="status"></p>
+        <p class="studio-help">Drag to rotate · Scroll to zoom</p>
+        <div id="studio-tools">
+          <button data-view="body">Full body</button>
+          <button data-view="upper">Upper body</button>
+          <button data-view="face">Face</button>
+          <button data-toggle="spin" aria-pressed="false">Spin</button>
+          <button data-toggle="bare" aria-pressed="false" hidden>Show chest</button>
+          <span></span>
+          <button data-clip="idle" aria-pressed="true">Idle</button>
+          <button data-clip="walk" aria-pressed="false">Walk</button>
+          <button data-clip="run" aria-pressed="false">Run</button>
+          <button data-clip="attack" aria-pressed="false">Attack</button>
+        </div>
+      </div>
+      <div id="studio-side">
+        <h2>Customise</h2>
+        <div id="studio-options"></div>
+        <div class="studio-actions">
+          <button id="randomise" class="big">Randomise</button>
+          <button id="studio-done" class="big">Done</button>
+        </div>
+      </div>
+    </section>
+
+    <canvas id="game" hidden></canvas>
+    <div id="game-ui" hidden>
+      <p id="room"></p>
+      <p id="hint">WASD move · Mouse look · Shift sprint · Esc pause</p>
+    </div>
+    <section id="pause" class="screen" hidden>
+      <div class="panel">
+        <h1>Paused</h1>
+        <button id="resume" class="big">Resume</button>
+        <button id="quit" class="big">Quit to menu</button>
+        <label class="row">Volume <input type="range" data-setting="volume" min="0" max="100" /></label>
+        <label class="row">Reduce flashing <input type="checkbox" data-setting="reduce" /></label>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

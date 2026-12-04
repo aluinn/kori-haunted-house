@@ -1,0 +1,9 @@
+node_modules
+dist
+.DS_Store
+art-source
+
+# Style reference only: never published
+reference/
+.env*
+.claude/
