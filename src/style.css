@@ -166,7 +166,7 @@ input:focus-visible { outline: 1px solid var(--bone); outline-offset: 3px; }
 .chips input[type="color"] { width: 34px; height: 28px; background: none; border: 0; cursor: pointer; }
 .shop-piece { display: inline-block; margin-top: 8px; font-size: 15px; color: var(--bone); }
 .studio-actions { display: flex; gap: 8px; }
-.studio-actions .big { font-size: 18px; padding: 8px 18px; }
+.studio-actions .big { flex: 1; min-width: 0; font-size: 17px; letter-spacing: 0.1em; padding: 8px 14px; }
 @media (max-width: 760px) { #studio { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } }
 #game-ui { position: fixed; inset: 0; pointer-events: none; text-shadow: 2px 2px 0 #000; }
 #room { position: absolute; top: 18px; left: 24px; font-size: 22px; text-transform: uppercase; letter-spacing: 0.25em; }

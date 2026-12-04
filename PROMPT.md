@@ -129,3 +129,27 @@ Build in stages. After each one, run it, fix console errors, tell me what to tes
 After stage 2, build stage 2B: the character creator and wardrobe (see "Character creator").
 
 Start with stage 1.
+
+## Update: after the first demo (overrides anything above that conflicts)
+I like the demo. Keep what works and change only this:
+
+1. Remove the player's jump completely (key, animation and any on-screen control hint).
+2. Character creator: remove the "Build" option. One main build each for the female and male character; all clothes must fit it. Old saved looks must still load.
+3. Weapons found around the house:
+   - Pistol (first find), shotgun, SMG, and a melee weapon (bat or axe)
+   - E to pick up, left click to attack, right click to aim, R to reload, 1-4 or scroll to switch
+   - Limited ammo scattered in drawers, cupboards and rooms; health pickups
+   - Crosshair, muzzle flash, recoil, reload animation, hit reactions, impact effects, gun sounds
+   - HUD shows current weapon and ammo
+   - Licensed assets only, listed in CREDITS.md
+4. Make the inside of the house genuinely scary; it is too clean and polished now:
+   - Peeling wallpaper, rot, mould, stains, cracked floorboards, cobwebs, broken furniture, boarded windows, blood smears
+   - Much darker: flickering bulbs, candles, hard moving shadows, flashlight as the main light, dust and low mist
+   - Audio: creaks, footsteps overhead, whispers, doors slamming, a heartbeat when enemies are near
+   - Kori Club logos and clothing stay clearly visible, lit as eerie focal points
+5. Ambush jump scares that become fights:
+   - Ghosts, zombies and vampires burst suddenly from walls, floors, wardrobes, ceilings, mirrors and darkness, with a sharp sound sting
+   - Every one is a live enemy the player must shoot or kill; ghosts are vulnerable to bullets once they appear
+   - Randomise place and timing so each run differs, with quiet gaps between them
+   - Never spawn without a fair chance to react, and never leave the player with no way to fight
+   - Keep the reduce-flashing toggle and volume slider

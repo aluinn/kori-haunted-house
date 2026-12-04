@@ -97,7 +97,8 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     skipIntro();
   } else if (e.key === 'Escape' && !$('studio').hidden) {
-    closeStudio();
+    e.preventDefault();
+    leaveStudio();
   } else if (e.key === 'Escape' && !$('controls').hidden) {
     showControls(false);
   }
@@ -149,18 +150,20 @@ async function startGame() {
   startButton.disabled = false;
 }
 
-startButton.addEventListener('click', () => void startGame());
 
+// The character screen opens from the menu, when a run starts, and from the pause menu.
 let studio: Promise<Studio> | null = null;
-function closeStudio() {
-  void studio?.then((s) => s.close());
-  $('studio').hidden = true;
-  menu.hidden = false;
-  $('customise').focus();
-}
-$('customise').addEventListener('click', () => {
+let studioFor: 'menu' | 'start' | 'pause' = 'menu';
+
+function openStudio(from: typeof studioFor) {
+  studioFor = from;
   menu.hidden = true;
+  pauseScreen.hidden = true;
+  gameCanvas.hidden = true;
+  gameUi.hidden = true;
   $('studio').hidden = false;
+  $('studio-done').textContent = from === 'start' ? 'Begin' : 'Done';
+  $('studio-back').hidden = from !== 'start';
   studio ??= import('./character/studio').then(({ createStudio }) =>
     createStudio($<HTMLCanvasElement>('studio-view'), $('studio-options'), $('studio-status')),
   );
@@ -173,8 +176,37 @@ $('customise').addEventListener('click', () => {
       studio = null;
       $('studio-status').textContent = 'Could not open the 3D preview. Try refreshing the page.';
     });
+}
+
+function hideStudio() {
+  void studio?.then((s) => s.close());
+  $('studio').hidden = true;
+}
+
+/** Back out without starting a run. */
+function leaveStudio() {
+  hideStudio();
+  if (studioFor === 'pause') {
+    gameCanvas.hidden = false;
+    gameUi.hidden = false;
+    showPause(true);
+    void game?.then((g) => g.redress()).catch((error) => console.error(error));
+  } else {
+    menu.hidden = false;
+    (studioFor === 'start' ? startButton : $('customise')).focus();
+  }
+}
+
+startButton.addEventListener('click', () => openStudio('start'));
+$('customise').addEventListener('click', () => openStudio('menu'));
+$('change-look').addEventListener('click', () => openStudio('pause'));
+$('studio-back').addEventListener('click', leaveStudio);
+$('studio-done').addEventListener('click', () => {
+  if (studioFor !== 'start') return leaveStudio();
+  hideStudio();
+  menu.hidden = false; // shows "Opening the gate" while the house loads
+  void startGame();
 });
-$('studio-done').addEventListener('click', closeStudio);
 $('resume').addEventListener('click', () => {
   showPause(false);
   $('resume').blur();

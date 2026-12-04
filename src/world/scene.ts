@@ -6,6 +6,7 @@ import {
   BUTTRESSES, COLUMNS, FLOOR_HEIGHT, GATE, HOUSE, HOUSE_FLOORS, LEVELS, PROPS, STAIRS, WALLS, wallBoxes, YARD,
   type Level, type Prop, type Wall,
 } from './layout';
+import { createInterior, curtains, rug } from './interior';
 import { loadMaterials } from './materials';
 import type { Box, Position, Ramp } from './physics';
 import { arch, extrude, rod, soft, turned } from './shapes';
@@ -23,8 +24,8 @@ export interface World {
   lights: LightSource[];
   weather: Weather;
   /** Moves everything that moves. `viewer` is whoever the doors should open for. */
-  update(dt: number, camera: THREE.Camera, viewer: Position, indoors: number): void;
-  /** Closes the front doors again for a new run. */
+  update(dt: number, camera: THREE.Camera, viewer: Position, indoors: number): boolean; // true when a door creaks
+  /** Closes the doors again for a new run. */
   reset(): void;
 }
 
@@ -108,6 +109,9 @@ export async function createWorld(): Promise<World> {
     for (const s of slabs) b.box(level === 'basement' ? m.stone : m.floor, { ...s, y0: s.y - 0.2, y1: s.y });
   }
   b.box(m.darkwood, { ...HOUSE, y0: EAVES, y1: EAVES + 0.2 });
+  // Pale plaster between the dark beams.
+  for (const s of HOUSE_FLOORS.upper) b.box(m.ceiling, { ...s, y0: s.y - 0.22, y1: s.y - 0.2 });
+  b.box(m.ceiling, { ...HOUSE, y0: EAVES - 0.02, y1: EAVES });
   // Stone ceiling over the crypt, with the stairwell left open.
   for (const s of HOUSE_FLOORS.ground) b.box(m.crypt, { ...s, y0: s.y - 0.22, y1: s.y - 0.2 });
   // Ceiling beams, clear of the stairwell.
@@ -224,7 +228,8 @@ export async function createWorld(): Promise<World> {
     hood.holes.push(new THREE.Path(arch(1.46, 1.25, 1.22).getPoints(12)));
     place(m.trimstone, extrude(hood, 0.1), 0.2);
   }
-  function pane(x: number, y: number, z: number, turn: number) {
+  function pane(x: number, y: number, z: number, turn: number, draped = true) {
+    if (draped) curtains(m, add, x, y, z, turn);
     const g = new THREE.ShapeGeometry(arch(1.1, 1.22, 0), 10);
     add(paneRain, g.translate(0, 0, 0.012), x, y, z, turn);
     const frame = arch(1.26, 1.22, -0.08);
@@ -241,12 +246,12 @@ export async function createWorld(): Promise<World> {
     }
     for (const x of [-9, -5.5, 0, 5.5, 9]) {
       windowAt(x, y, -18.21, Math.PI, n++ % 4 === 0);
-      pane(x, y, -17.85, 0);
+      pane(x, y, -17.85, 0, !(y < 3 && x < -4)); // not over the kitchen counters
     }
     for (const z of [-2.2, -7, -11, -15.6]) {
       windowAt(-12.21, y, z, -Math.PI / 2, n++ % 3 === 0);
       windowAt(12.21, y, z, Math.PI / 2, n++ % 3 === 0);
-      if (!(y < 3 && z < -10)) pane(-11.85, y, z, Math.PI / 2);
+      if (!(y < 3 && z < -10)) pane(-11.85, y, z, Math.PI / 2, !(y < 3 && (z < -9 || z === -4.5)));
       if (y > 3) pane(11.85, y, z, -Math.PI / 2);
     }
   }
@@ -613,34 +618,14 @@ export async function createWorld(): Promise<World> {
     light(x, y, z, color, power);
   }
 
-  // ---------- chandeliers (they sway) ----------
-  const chandeliers = [[0, 2.75, -3.4], [0, 6.35, -9]].map(([x, y, z]) => {
-    const group = new THREE.Group();
-    group.position.set(x, y + 0.72, z);
-    const parts = new Builder();
-    parts.add(m.iron, rod(v(0, 0, 0), v(0, -0.45, 0), 0.018));
-    parts.add(m.brass, turned([[0, -0.82], [0.06, -0.76], [0.03, -0.68], [0.1, -0.6], [0.04, -0.52], [0.025, -0.4]], 10));
-    parts.add(m.brass, new THREE.TorusGeometry(0.55, 0.025, 8, 40).rotateX(Math.PI / 2).translate(0, -0.62, 0));
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const at = v(Math.cos(a) * 0.55, -0.62, Math.sin(a) * 0.55);
-      parts.add(m.brass, rod(v(0, -0.66, 0), at, 0.012));
-      parts.add(m.wax, new THREE.CylinderGeometry(0.018, 0.022, 0.13, 6).translate(at.x, at.y + 0.08, at.z));
-      parts.add(m.flame, new THREE.SphereGeometry(0.02, 6, 5).scale(1, 2, 1).translate(at.x, at.y + 0.19, at.z));
-      parts.add(m.brass, new THREE.SphereGeometry(0.022, 6, 5).translate(at.x, at.y - 0.12, at.z));
-    }
-    parts.build(group);
-    scene.add(group);
-    light(x, y - 0.2, z, 0xffc27a, 12, true);
-    return group;
-  });
+  const interior = createInterior(m, light);
+  scene.add(interior.group);
 
-  // Foyer rug.
-  add(m.cloth, soft(3.1, 0.02, 2.4, 0, 0, -3.4, 0.008));
-  for (const [w, d, ox, oz] of [[3.2, 0.1, 0, 1.2], [3.2, 0.1, 0, -1.2], [0.1, 2.5, 1.55, 0], [0.1, 2.5, -1.55, 0],
-    [2.5, 0.045, 0, 0.88], [2.5, 0.045, 0, -0.88], [0.045, 1.76, 1.25, 0], [0.045, 1.76, -1.25, 0]]) {
-    add(m.brass, soft(w, 0.026, d, ox, 0, -3.4 + oz, 0.008));
-  }
+  rug(m, add, 0, 0, -3.4, 3.1, 2.4); // foyer
+  rug(m, add, -8.9, 0, -4.5, 3.2, 3.8); // living room
+  rug(m, add, 8, 0, -3, 3, 2.4); // library
+  rug(m, add, -8.4, LEVELS.upper, -4.5, 3, 3.4); // bedroom
+  rug(m, add, 0, LEVELS.upper, -14.5, 3, 4.6); // landing
 
   b.build(scene);
 
@@ -662,9 +647,11 @@ export async function createWorld(): Promise<World> {
     reset() {
       doorOpen = 0;
       doorsMoving = false;
+      interior.reset();
     },
     update(dt, camera, viewer, indoors) {
       time += dt;
+      let creaked = interior.update(dt, time, viewer);
       forest.update(time);
       weather.update(dt, camera, indoors);
       paneRain.uniforms.time.value = time;
@@ -677,16 +664,13 @@ export async function createWorld(): Promise<World> {
         flameMesh.setMatrixAt(i, dummy.matrix);
       });
       flameMesh.instanceMatrix.needsUpdate = true;
-      chandeliers.forEach((c, i) => {
-        c.rotation.z = Math.sin(time * 0.9 + i) * 0.022;
-        c.rotation.x = Math.sin(time * 0.7 + i * 2) * 0.016;
-      });
       // The front doors swing open as someone walks up to them.
       const wanted = Math.hypot(viewer.x, viewer.z) < 7 && Math.abs(viewer.y) < 2 ? 1 : 0;
-      if (wanted === 1) doorsMoving = true;
+      if (wanted === 1 && !doorsMoving) doorsMoving = creaked = true;
       if (doorsMoving) doorOpen = Math.min(1, doorOpen + dt / 1.6);
       const eased = doorOpen * doorOpen * (3 - 2 * doorOpen);
       for (const { hinge, side } of leaves) hinge.rotation.y = side * eased * 1.75;
+      return creaked;
     },
   };
 }

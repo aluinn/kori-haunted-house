@@ -467,7 +467,8 @@ for s in 'lr':
         CHILD[f'{finger}_01_{s}'] = f'{finger}_02_{s}'
         CHILD[f'{finger}_02_{s}'] = f'{finger}_03_{s}'
 
-CLIPS = {'idle': 'Idle_Loop', 'walk': 'Walk_Loop', 'run': 'Jog_Fwd_Loop', 'attack': 'Punch_Jab'}
+CLIPS = {'idle': 'Idle_Loop', 'walk': 'Walk_Loop', 'run': 'Sprint_Loop', 'jump': 'Jump_Start', 'land': 'Jump_Land',
+         'attack': 'Punch_Jab'}
 
 
 def retarget(rig):
@@ -524,6 +525,8 @@ def retarget(rig):
             return 0.35
         return 1.0
 
+    relaxed = {}  # each bone's rotation on the first frame of idle
+    stance = None  # and the height the hips stand at
     for out_name, src_name in CLIPS.items():
         action = actions[src_name]
         source.animation_data.action = action
@@ -531,6 +534,8 @@ def retarget(rig):
             source.animation_data.action_slot = action.slots[0]
         start, end = (int(round(v)) for v in action.frame_range)
         frames = []
+        if out_name == 'jump':
+            start += 4  # skip the wind-up crouch: the game leaves the ground at once
         for frame in range(start, end + 1):
             scene.frame_set(frame)
             frames.append({n: source.matrix_world @ source.pose.bones[SOURCE_BONES[k]].matrix for n, k in mapped.items()})
@@ -568,13 +573,32 @@ def retarget(rig):
                 q = m.to_quaternion()
                 if name in previous:
                     q.make_compatible(previous[name])
+                if name in mapped:
+                    if out_name == 'idle' and i == 0:
+                        relaxed[name] = q.copy()
+                        if mapped[name] == 'pelvis':
+                            stance = m.translation.copy()
+                    elif out_name in ('jump', 'land'):
+                        # The source holds its arms out and crouches deeply; take only part of both.
+                        arm = mapped[name].startswith(('clavicle', 'upperarm', 'lowerarm', 'hand'))
+                        amount = 0.4 if arm else (0.5 if out_name == 'land' else 1.0)
+                        if amount < 1:
+                            q = relaxed[name].slerp(q, amount)
+                            if name in previous:
+                                q.make_compatible(previous[name])
                 previous[name] = q
                 if name in mapped:
                     pb.rotation_quaternion = q
                     pb.keyframe_insert('rotation_quaternion', frame=i)
                     if mapped[name] == 'pelvis':
-                        pb.location = m.translation
+                        # The game raises the whole character in a jump, so the hips stay put here.
+                        pb.location = (stance if out_name == 'jump'
+                                       else stance.lerp(m.translation, 0.5) if out_name == 'land' else m.translation)
                         pb.keyframe_insert('location', frame=i)
+        # Straight lines between frames: curved ones overshoot and flick limbs for a frame.
+        for curve in new.fcurves:
+            for key_point in curve.keyframe_points:
+                key_point.interpolation = 'LINEAR'
         made.append(new)
     rig.animation_data.action = None
     for pb in rig.pose.bones:

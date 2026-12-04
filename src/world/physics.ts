@@ -78,6 +78,22 @@ function pushOut(world: Collision, p: Position): void {
   }
 }
 
+export const JUMP_SPEED = 4.5;
+const RISING_GRAVITY = 15;
+const FALLING_GRAVITY = 23; // coming down faster than going up feels less floaty
+
+/** A jump is a height above the floor, so walls, furniture and stairs behave as when walking. */
+export interface Jump { lift: number; rise: number }
+
+export const grounded = (j: Jump): boolean => j.lift === 0 && j.rise <= 0;
+
+export function fall(j: Jump, dt: number): Jump {
+  if (grounded(j)) return { lift: 0, rise: 0 };
+  const rise = j.rise - (j.rise > 0 ? RISING_GRAVITY : FALLING_GRAVITY) * dt;
+  const lift = j.lift + ((j.rise + rise) / 2) * dt;
+  return lift > 0 ? { lift, rise } : { lift: 0, rise: 0 };
+}
+
 /** Move by (dx, dz), sliding along walls and following floors and stairs. */
 export function move(world: Collision, from: Position, dx: number, dz: number): Position {
   const p = { ...from };

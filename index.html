@@ -33,6 +33,7 @@
           <dt>W A S D</dt><dd>Move</dd>
           <dt>Mouse</dt><dd>Look</dd>
           <dt>Shift</dt><dd>Sprint</dd>
+          <dt>Space</dt><dd>Jump</dd>
           <dt>E</dt><dd>Interact</dd>
           <dt>F</dt><dd>Flashlight</dd>
           <dt>Left click</dt><dd>Attack</dd>
@@ -74,6 +75,7 @@
         <div id="studio-options"></div>
         <div class="studio-actions">
           <button id="randomise" class="big">Randomise</button>
+          <button id="studio-back" class="big" hidden>Back</button>
           <button id="studio-done" class="big">Done</button>
         </div>
       </div>
@@ -82,12 +84,13 @@
     <canvas id="game" hidden></canvas>
     <div id="game-ui" hidden>
       <p id="room"></p>
-      <p id="hint">WASD move · Mouse look · Shift sprint · Esc pause</p>
+      <p id="hint">WASD move · Mouse look · Shift sprint · Space jump · Esc pause</p>
     </div>
     <section id="pause" class="screen" hidden>
       <div class="panel">
         <h1>Paused</h1>
         <button id="resume" class="big">Resume</button>
+        <button id="change-look" class="big">Character</button>
         <button id="quit" class="big">Quit to menu</button>
         <label class="row">Volume <input type="range" data-setting="volume" min="0" max="100" /></label>
         <label class="row">Reduce flashing <input type="checkbox" data-setting="reduce" /></label>

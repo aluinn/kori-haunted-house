@@ -5,7 +5,7 @@ import { WARDROBE } from '../config';
 import { SKINS, type Look } from './look';
 
 const BASE = `${import.meta.env.BASE_URL}models/characters/`;
-export type Clip = 'idle' | 'walk' | 'run' | 'attack';
+export type Clip = 'idle' | 'walk' | 'run' | 'jump' | 'land' | 'attack';
 
 const images = new Map<string, Promise<HTMLImageElement>>();
 function image(url: string): Promise<HTMLImageElement> {
@@ -285,8 +285,13 @@ export async function loadCharacter(sex: Look['sex']): Promise<Character> {
       if (!next) return;
       next.timeScale = speed;
       if (next === current) return;
-      next.reset().setEffectiveWeight(1).play();
-      if (current) next.crossFadeFrom(current, 0.22, false);
+      next.reset().setEffectiveWeight(1);
+      // Jumping and landing play through once; everything else loops.
+      const once = clip === 'jump' || clip === 'land';
+      next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+      next.clampWhenFinished = once;
+      next.play();
+      if (current) next.crossFadeFrom(current, once ? 0.08 : 0.22, false);
       current = next;
     },
     update: (dt) => mixer.update(dt),

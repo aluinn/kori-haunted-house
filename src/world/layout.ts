@@ -99,7 +99,7 @@ export const YARD_FLOORS: Slab[] = [
 
 export type PropKind =
   | 'sofa' | 'table' | 'fireplace' | 'counter' | 'shelf' | 'bed' | 'rail' | 'dresser'
-  | 'crate' | 'coffin' | 'pillar' | 'grave' | 'tree' | 'tower';
+  | 'crate' | 'coffin' | 'pillar' | 'grave' | 'tree' | 'tower' | 'clock';
 
 export interface Prop { kind: PropKind; level: Level; x: number; z: number; w: number; d: number; h: number }
 
@@ -111,6 +111,8 @@ export const PROPS: Prop[] = [
   prop('fireplace', 'ground', -11.5, -4.5, 0.7, 2.6, 1.6),
   prop('sofa', 'ground', -8.2, -4.5, 1, 2.8, 0.9),
   prop('table', 'ground', -9.8, -4.5, 0.9, 1.4, 0.45),
+  // Foyer
+  prop('clock', 'ground', -2.4, -17.6, 0.6, 0.4, 2.4),
   // Kitchen
   prop('counter', 'ground', -11.4, -13.5, 0.9, 6, 0.95),
   prop('counter', 'ground', -8, -17.4, 4, 0.9, 0.95),

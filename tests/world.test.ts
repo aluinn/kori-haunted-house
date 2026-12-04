@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCollision, cameraBlockers, HOUSE, levelAt, ROOMS, roomAt, SPAWN, YARD } from '../src/world/layout.ts';
 import { move, PLAYER_RADIUS, rayFraction, type Position } from '../src/world/physics.ts';
+import { fall, grounded, JUMP_SPEED } from '../src/world/physics.ts';
 
 const world = buildCollision();
 
@@ -55,4 +56,17 @@ test('stairs lead up and down', () => {
 test('the camera stops at walls', () => {
   const hit = rayFraction(cameraBlockers(), { x: -8, y: 1.6, z: -2 }, { x: -8, y: 1.6, z: 2 }, 0.2);
   assert.ok(hit < 0.5, `fraction ${hit}`);
+});
+
+test('a jump rises about two thirds of a metre and lands quickly', () => {
+  let jump = { lift: 0, rise: JUMP_SPEED };
+  let highest = 0;
+  let seconds = 0;
+  do {
+    jump = fall(jump, 1 / 60);
+    highest = Math.max(highest, jump.lift);
+    seconds += 1 / 60;
+  } while (!grounded(jump) && seconds < 3);
+  assert.ok(highest > 0.6 && highest < 0.75, `apex ${highest}`);
+  assert.ok(seconds > 0.45 && seconds < 0.65, `airtime ${seconds}`);
 });

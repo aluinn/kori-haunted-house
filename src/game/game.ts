@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import * as audio from '../audio';
 import { settings } from '../settings';
 import { buildCollision, cameraBlockers, HOUSE, roomAt, SPAWN } from '../world/layout';
-import { move, rayFraction, type Position } from '../world/physics';
+import { fall, grounded, JUMP_SPEED, move, rayFraction, type Jump, type Position } from '../world/physics';
 import { createWorld } from '../world/scene';
 import { loadCharacter, type Character } from '../character/character';
 import { loadLook } from '../character/look';
@@ -12,6 +12,11 @@ import { CINEMATIC_SECONDS, createCinematic, REVEAL_AT } from './cinematic';
 
 const WALK = 2;
 const SPRINT = 5;
+// Ground speed at which each stride looks planted, so feet do not slide.
+const WALK_STRIDE = 1.5;
+const RUN_STRIDE = 5.2;
+const JUMP_ANIMATION = 2.1; // fits the push, tuck and drop into the time in the air
+const LANDING = 0.22; // seconds the knees take the weight
 const CAMERA_DISTANCE = 3.4;
 const MAX_PIXEL_RATIO = 1.5; // sharp on Retina screens without halving the frame rate
 const LIGHT_POOL = 10; // a fixed number keeps the frame rate steady
@@ -21,6 +26,7 @@ export interface Game {
   skipCinematic(): void;
   pause(): void;
   resume(): void;
+  redress(): Promise<void>; // wear the saved look again without leaving the run
   stop(): void;
 }
 
@@ -86,6 +92,11 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
   let last = 0;
   let time = 0;
   const keys = new Set<string>();
+  let jump: Jump = { lift: 0, rise: 0 };
+  let landing = 0;
+  let pace = 0; // current speed, eased
+  let heading = { x: 0, z: -1 };
+  let lean = 0;
 
   function resize() {
     const w = window.innerWidth;
@@ -105,6 +116,12 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     if (!running) return;
     if (e.code === 'Escape' && !flight) events.pauseRequested();
     keys.add(e.code);
+    // defaultPrevented: that press of Space was used to skip the opening flight.
+    if (e.code === 'Space' && !e.repeat && !e.defaultPrevented && !flight && grounded(jump)) {
+      e.preventDefault();
+      jump = { lift: 0, rise: JUMP_SPEED };
+      landing = 0;
+    }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => running && events.pauseRequested());
@@ -190,7 +207,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       player.visible = flight.at >= REVEAL_AT;
       character?.play('idle');
       character?.update(dt);
-      world.update(dt, camera, camera.position.z < 9 ? { x: 0, y: 0, z: 0 } : camera.position, indoors);
+      if (world.update(dt, camera, camera.position.z < 9 ? { x: 0, y: 0, z: 0 } : camera.position, indoors)) audio.creak();
       atmosphere(dt);
       fog.far = 78;
       lightRooms();
@@ -200,36 +217,56 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     player.visible = true;
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
-    let speed = 0;
+    let wanted = 0;
     if (forward || strafe) {
-      speed = keys.has('ShiftLeft') || keys.has('ShiftRight') ? SPRINT : WALK;
+      wanted = keys.has('ShiftLeft') || keys.has('ShiftRight') ? SPRINT : WALK;
       const length = Math.hypot(forward, strafe);
-      const dx = ((-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) / length) * speed * dt;
-      const dz = ((-Math.cos(yaw) * forward - Math.sin(yaw) * strafe) / length) * speed * dt;
-      const next = move(collision, position, dx, dz);
-      const travelled = Math.hypot(next.x - position.x, next.z - position.z);
-      speed = Math.min(speed, travelled / Math.max(dt, 1e-4)); // no jogging on the spot
-      position = next;
-      const turn = Math.atan2(-dx, -dz) - facing;
-      facing += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 12);
+      heading = {
+        x: (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) / length,
+        z: (-Math.cos(yaw) * forward - Math.sin(yaw) * strafe) / length,
+      };
     }
-    player.position.set(position.x, position.y, position.z);
-    player.rotation.y = facing;
-    // Match the stride to the ground speed so feet do not slide.
-    if (speed > 2.8) character?.play('run', speed / 4.2);
-    else if (speed > 0.15) character?.play('walk', speed / 1.5);
+    // Ease in and out of a run instead of switching speed at once.
+    pace += (wanted - pace) * Math.min(1, dt * (wanted > pace ? 7 : 11));
+    if (!wanted && pace < 0.05) pace = 0;
+    let speed = 0;
+    let turning = 0;
+    if (pace) {
+      const next = move(collision, position, heading.x * pace * dt, heading.z * pace * dt);
+      speed = Math.min(pace, Math.hypot(next.x - position.x, next.z - position.z) / Math.max(dt, 1e-4)); // no jogging on the spot
+      position = next;
+      const turn = Math.atan2(-heading.x, -heading.z) - facing;
+      turning = Math.atan2(Math.sin(turn), Math.cos(turn));
+      facing += turning * Math.min(1, dt * 10);
+    }
+    const airborne = !grounded(jump);
+    jump = fall(jump, dt);
+    if (airborne && grounded(jump)) landing = LANDING;
+    landing = Math.max(0, landing - dt);
+
+    // Bank into turns at speed.
+    const bank = THREE.MathUtils.clamp(turning * 0.22, -0.16, 0.16) * Math.min(1, speed / SPRINT);
+    lean += (bank - lean) * Math.min(1, dt * 8);
+    player.position.set(position.x, position.y + jump.lift, position.z);
+    player.rotation.set(0, facing, lean, 'YXZ');
+
+    if (!grounded(jump)) character?.play('jump', JUMP_ANIMATION);
+    else if (landing && speed < 0.5) character?.play('land', 2.6);
+    else if (speed > 2.8) character?.play('run', speed / RUN_STRIDE);
+    else if (speed > 0.15) character?.play('walk', speed / WALK_STRIDE);
     else character?.play('idle');
     character?.update(dt);
 
     // Camera sits behind the player and pulls in when something is in the way.
-    const view = chase(position);
+    // The camera follows only part of a jump, which reads better than bobbing with it.
+    const view = chase({ ...position, y: position.y + jump.lift * 0.4 });
     camera.position.copy(view.eye);
     camera.lookAt(view.eye.clone().add(view.look));
     // With a wall close behind, fade the character so you can still see past them.
     character?.setOpacity(THREE.MathUtils.clamp((view.fraction * CAMERA_DISTANCE - 0.7) / 0.8, 0, 1));
     fill.position.copy(view.target).addScaledVector(view.look, -1.2);
 
-    world.update(dt, camera, position, indoors);
+    if (world.update(dt, camera, position, indoors)) audio.creak();
     atmosphere(dt);
     lightRooms();
 
@@ -269,6 +306,9 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       position = { ...SPAWN };
       yaw = facing = 0;
       pitch = 0.05;
+      jump = { lift: 0, rise: 0 };
+      landing = pace = lean = 0;
+      player.rotation.set(0, 0, 0);
       room = '';
       indoors = 0;
       character!.setOpacity(1);
@@ -284,6 +324,10 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       run();
     },
     skipCinematic: endFlight,
+    async redress() {
+      await dress();
+      character!.setOpacity(1);
+    },
     pause: halt,
     resume: run,
     stop() {
@@ -303,7 +347,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
         pitch = lookPitch;
         indoors = z < 0 && z > HOUSE.z0 && Math.abs(x) < HOUSE.x1 ? 1 : 0;
       },
-      state: () => ({ ...position, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, flying: !!flight }),
+      state: () => ({ ...position, lift: jump.lift, pace, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, flying: !!flight }),
       seek(t: number) {
         if (flight) flight.at = t;
       },
