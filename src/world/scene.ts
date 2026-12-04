@@ -8,7 +8,7 @@ import {
   type Level, type Prop, type Wall,
 } from './layout';
 import { createInterior, curtains, rug } from './interior';
-import { loadMaterials } from './materials';
+import { loadMaterials, type Materials } from './materials';
 import type { Box, Position, Ramp } from './physics';
 import { arch, extrude, rod, soft, turned } from './shapes';
 import { createWeather, type Weather } from './weather';
@@ -22,6 +22,7 @@ export interface LightSource {
 }
 
 export interface World {
+  materials: Materials;
   scene: THREE.Scene;
   lights: LightSource[];
   weather: Weather;
@@ -664,6 +665,7 @@ export async function createWorld(): Promise<World> {
   let time = 0;
 
   return {
+    materials: m,
     scene,
     lights,
     weather,

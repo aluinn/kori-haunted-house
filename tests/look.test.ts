@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LOOK, randomLook, sanitise } from '../src/character/look.ts';
+import { DEFAULT_LOOK, randomLook, sanitise, switchSex, upgrade } from '../src/character/look.ts';
 
 test('missing or broken saved data falls back to a valid look', () => {
   for (const bad of [null, 'x', 42, {}, { sex: 'robot', hair: 7, hairColour: 'red', piercings: 'all' }]) {
@@ -31,4 +31,13 @@ test('randomise keeps the chosen body and always gives a valid look', () => {
     assert.equal(look.sex, 'male');
     assert.deepEqual(sanitise(look), look);
   }
+});
+
+test('the female character starts with long hair, without undoing choices already made', () => {
+  assert.equal(DEFAULT_LOOK.hair, 'long');
+  assert.equal(switchSex(DEFAULT_LOOK, 'male').hair, 'liberty');
+  assert.equal(switchSex(switchSex(DEFAULT_LOOK, 'male'), 'female').hair, 'long');
+  assert.equal(switchSex({ ...DEFAULT_LOOK, hair: 'mohawk' }, 'male').hair, 'mohawk');
+  assert.equal(upgrade({ ...DEFAULT_LOOK, hair: 'liberty' }).hair, 'long');
+  assert.equal(upgrade({ ...DEFAULT_LOOK, hair: 'liberty', eyes: 'blue' }).hair, 'liberty');
 });

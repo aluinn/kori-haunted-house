@@ -8,7 +8,9 @@ import { createWorld } from '../world/scene';
 import { loadCharacter, type Character } from '../character/character';
 import { loadLook } from '../character/look';
 import { FOG_COLOUR } from '../world/weather';
+import { createGauntlet } from './gauntletView';
 import { createHazards } from './hazards';
+import { createObjectives } from './objectivesView';
 import { createAction, type Moment, type Stance } from './action';
 import { CINEMATIC_SECONDS, createCinematic, REVEAL_AT } from './cinematic';
 
@@ -101,6 +103,8 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     fallen = 1e-3;
   });
   const hazards = createHazards(scene, collision.solids, blockers);
+  const gauntlet = createGauntlet(scene, world.materials, lights, collision.solids);
+  const objectives = createObjectives(scene);
   let aimed = 0; // eased 0..1
   let reach = CAMERA_DISTANCE;
   let flight: { at: number; play: (camera: THREE.PerspectiveCamera, t: number) => void } | null = null;
@@ -237,7 +241,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
 
   function atmosphere(dt: number) {
     const eyeInside = camera.position.x > HOUSE.x0 && camera.position.x < HOUSE.x1 &&
-      camera.position.z > HOUSE.z0 && camera.position.z < HOUSE.z1 ? 1 : 0;
+      camera.position.z > HOUSE.z0 && camera.position.z < HOUSE.z1 || camera.position.y < -0.2 ? 1 : 0;
     indoors += (eyeInside - indoors) * Math.min(1, dt * 4);
     audio.setShelter(indoors);
     const flash = world.weather.flash * (1 - indoors * 0.8);
@@ -341,6 +345,18 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       lieDown(dt, moment, stance);
       return;
     }
+    const trial = gauntlet.update(dt, position, jump.lift);
+    if (trial.message) action.notify(trial.message, 3);
+    if (trial.respawn) {
+      position = trial.respawn;
+      yaw = facing = 0;
+      pitch = 0.2;
+      pace = landing = 0;
+      jump = { lift: 0, rise: 0 };
+      action.jolt();
+    }
+    const done = objectives.update(dt, position, action.armed, !!trial.finished);
+    if (done && !trial.message) action.notify(done, 3);
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     let wanted = 0;
@@ -425,6 +441,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     const view = chase({ ...position, y: position.y + jump.lift * 0.4 });
     camera.position.copy(view.eye);
     camera.lookAt(view.eye.clone().add(view.look));
+    gauntlet.clearView(position, view.eye.z);
     // With a wall close behind, fade the character so you can still see past them.
     const opacity = THREE.MathUtils.clamp((view.fraction * reach - 0.7) / 0.8, 0, 1);
     character?.setOpacity(opacity);
@@ -475,6 +492,8 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       await dress();
       action.reset();
       hazards.reset();
+      gauntlet.reset();
+      objectives.reset();
       action.hideHeld();
       fallen = aimed = 0;
       reach = CAMERA_DISTANCE;
@@ -538,7 +557,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
         position = { x, y, z };
         yaw = facing = lookYaw;
         pitch = lookPitch;
-        indoors = z < 0 && z > HOUSE.z0 && Math.abs(x) < HOUSE.x1 ? 1 : 0;
+        indoors = y < -0.2 || (z < 0 && z > HOUSE.z0 && Math.abs(x) < HOUSE.x1) ? 1 : 0;
       },
       fight: action.debug,
       look(lookYaw: number, lookPitch: number) {
@@ -557,7 +576,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       ambush(kind: 'zombie', entrance: 'floor', x: number, y: number, z: number) {
         action.debug.spawn(kind, entrance, { x, y, z }, { position, yaw, pitch, facing, camera, indoors });
       },
-      state: () => ({ ...position, lift: jump.lift, pace, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, flying: !!flight }),
+      state: () => ({ ...position, objective: objectives.step, lift: jump.lift, pace, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, flying: !!flight }),
       seek(t: number) {
         if (flight) flight.at = t;
       },

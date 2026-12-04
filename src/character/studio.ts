@@ -4,7 +4,7 @@ import { WARDROBE } from '../config';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadCharacter, type Character, type Clip } from './character';
 import {
-  EYES, FACES, HAIR, HAIR_COLOURS, loadLook, MAKEUP, PIERCINGS, randomLook, saveLook, SEXES, SKINS, TATTOOS,
+  EYES, FACES, HAIR, HAIR_COLOURS, loadLook, MAKEUP, PIERCINGS, randomLook, saveLook, SEXES, SKINS, switchSex, TATTOOS,
   BOTTOMS, TOPS, type Look,
 } from './look';
 
@@ -139,7 +139,9 @@ export function createStudio(canvas: HTMLCanvasElement, panel: HTMLElement, stat
     };
     const choose = <K extends keyof Look>(title: string, field: K, options: readonly (readonly [string, string])[]) => {
       const row = section(title, 'chips');
-      for (const [id, label] of options) button(row, label, look[field] === id, () => (look = { ...look, [field]: id }));
+      for (const [id, label] of options) {
+        button(row, label, look[field] === id, () => (look = field === 'sex' ? switchSex(look, id as Look['sex']) : { ...look, [field]: id }));
+      }
     };
     const toggle = <K extends 'piercings' | 'tattoos' | 'makeup'>(title: string, field: K, options: readonly (readonly [string, string])[]) => {
       const row = section(title, 'chips');

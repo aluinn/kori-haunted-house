@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCollision, cameraBlockers, HOUSE, levelAt, ROOMS, roomAt, SPAWN, YARD } from '../src/world/layout.ts';
+import { buildCollision, cameraBlockers, GAUNTLET, HOUSE, levelAt, ROOMS, roomAt, SPAWN, YARD } from '../src/world/layout.ts';
 import { move, PLAYER_RADIUS, rayFraction, type Position } from '../src/world/physics.ts';
 import { fall, grounded, JUMP_SPEED } from '../src/world/physics.ts';
 
@@ -34,7 +34,9 @@ test('every room on every floor can be walked to from the gate', () => {
 
 test('nobody can leave the grounds or drop out of the world', () => {
   for (const p of reachable) {
-    assert.ok(p.x >= YARD.x0 && p.x <= YARD.x1 && p.z >= YARD.z0 && p.z <= YARD.z1, JSON.stringify(p));
+    // Only the tunnel runs past the fence, and only underground.
+    const tunnel = p.y < -3 && p.x > GAUNTLET.x0 && p.x < GAUNTLET.x1 && p.z > GAUNTLET.z0;
+    assert.ok(tunnel || (p.x >= YARD.x0 && p.x <= YARD.x1 && p.z >= YARD.z0 && p.z <= YARD.z1), JSON.stringify(p));
     assert.ok(p.y >= -3.61 && p.y <= 3.61, JSON.stringify(p));
   }
 });

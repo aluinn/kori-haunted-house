@@ -10,6 +10,8 @@ export type Level = keyof typeof LEVELS;
 export const HOUSE = { x0: -12, x1: 12, z0: -30, z1: 0 };
 export const YARD = { x0: -22, x1: 22, z0: -36, z1: 26 };
 export const WING = -18; // where the back wing begins
+/** The death run: a tunnel under the back garden, reached from the catacombs. */
+export const GAUNTLET = { x0: -10.5, x1: -5.5, z0: -78, z1: HOUSE.z0 };
 export const GATE = { z: 14, halfWidth: 2 };
 export const SPAWN = { x: 0, y: 0, z: 21 };
 
@@ -36,6 +38,7 @@ export const ROOMS: Room[] = [
   { name: 'Portrait Gallery', level: 'upper', x0: -4, x1: 4, z0: -30, z1: -18 },
   { name: 'Sick Room', level: 'upper', x0: 4, x1: 12, z0: -30, z1: -18 },
   { name: 'Catacombs', level: 'basement', x0: -12, x1: 12, z0: -30, z1: -18 },
+  { name: 'The Death Run', level: 'basement', ...GAUNTLET },
 ];
 
 /** A wall along one axis. `at` is the fixed coordinate; doors are centres along the wall. */
@@ -83,7 +86,11 @@ export const WALLS: Wall[] = [
   { level: 'upper', axis: 'x', at: -9, from: -12, to: -4, doors: [door(-8)] },
   ...wing('upper'),
 
-  ...shell('basement', []).map(({ exterior: _outside, ...wall }) => wall),
+  ...shell('basement', []).map(({ exterior: _outside, ...wall }) =>
+    wall.axis === 'x' && wall.at === HOUSE.z0 ? { ...wall, doors: [door((GAUNTLET.x0 + GAUNTLET.x1) / 2, 2.2)] } : wall),
+  { level: 'basement', axis: 'z', at: GAUNTLET.x0, from: GAUNTLET.z0, to: GAUNTLET.z1, doors: [] },
+  { level: 'basement', axis: 'z', at: GAUNTLET.x1, from: GAUNTLET.z0, to: GAUNTLET.z1, doors: [] },
+  { level: 'basement', axis: 'x', at: GAUNTLET.z0, from: GAUNTLET.x0, to: GAUNTLET.x1, doors: [] },
   { level: 'basement', axis: 'x', at: WING, from: -12, to: 12, doors: [door(-9, 2.2), door(8, 2.2)] },
 ];
 
@@ -265,7 +272,7 @@ export function buildCollision(): Collision {
   return {
     solids: [...WALLS.flatMap(wallBoxes), ...PROPS.map(propBox), ...STAIRS.flatMap(stairGuards), ...boundary(),
       ...BUTTRESSES.map(([x, z, size]) => postBox(x, z, size)), ...COLUMNS.map(([x, z]) => postBox(x, z, 0.36))],
-    slabs: [...Object.values(HOUSE_FLOORS).flat(), ...YARD_FLOORS],
+    slabs: [...Object.values(HOUSE_FLOORS).flat(), ...YARD_FLOORS, { ...GAUNTLET, y: LEVELS.basement }],
     ramps: STAIRS,
   };
 }
@@ -277,7 +284,7 @@ export function cameraBlockers(): Box[] {
   return [
     ...WALLS.flatMap(wallBoxes),
     ...PROPS.filter((p) => p.h > 1.8 && p.kind !== 'tree').map(propBox),
-    ...[...Object.values(HOUSE_FLOORS).flat(), ...YARD_FLOORS, ceiling].map(slabBox),
+    ...[...Object.values(HOUSE_FLOORS).flat(), ...YARD_FLOORS, ceiling, { ...GAUNTLET, y: 0 }].map(slabBox),
   ];
 }
 

@@ -53,12 +53,19 @@ export const DEFAULT_LOOK: Look = {
   eyes: 'green',
   top: 'basic',
   bottom: 'basic',
-  hair: 'liberty',
+  hair: 'long',
   hairColour: '#c4102c',
   piercings: ['septum', 'stretchers', 'earchains'],
   tattoos: ['arms', 'chest'],
   makeup: ['eyeliner', 'nails'],
 };
+
+const STARTING_HAIR: Record<Look['sex'], Look['hair']> = { female: 'long', male: 'liberty' };
+
+/** Changes body. Hair you never picked follows along to the other body's starting style. */
+export function switchSex(look: Look, sex: Look['sex']): Look {
+  return { ...look, sex, hair: look.hair === STARTING_HAIR[look.sex] ? STARTING_HAIR[sex] : look.hair };
+}
 
 const ids = (list: readonly (readonly [string, ...unknown[]])[]) => list.map((entry) => entry[0]);
 
@@ -104,11 +111,20 @@ export function randomLook(sex: Look['sex'], random: () => number = Math.random)
   };
 }
 
-const KEY = 'kori-look';
+const KEY = 'kori-look-2';
+const OLD_KEY = 'kori-look'; // saved while female characters started with liberty spikes
+
+/** A look saved before long hair became the start: swap it only if it was never changed. */
+export function upgrade(saved: unknown): Look {
+  const look = sanitise(saved);
+  const untouched = JSON.stringify(look) === JSON.stringify({ ...DEFAULT_LOOK, hair: 'liberty' });
+  return untouched ? sanitise(null) : look;
+}
 
 export function loadLook(): Look {
   try {
-    return sanitise(JSON.parse(localStorage.getItem(KEY) ?? 'null'));
+    const saved = localStorage.getItem(KEY);
+    return saved ? sanitise(JSON.parse(saved)) : upgrade(JSON.parse(localStorage.getItem(OLD_KEY) ?? 'null'));
   } catch {
     return sanitise(null);
   }

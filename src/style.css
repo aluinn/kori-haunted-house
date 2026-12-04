@@ -170,6 +170,10 @@ input:focus-visible { outline: 1px solid var(--bone); outline-offset: 3px; }
 @media (max-width: 760px) { #studio { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } }
 #game-ui { position: fixed; inset: 0; pointer-events: none; text-shadow: 2px 2px 0 #000; }
 #room { position: absolute; top: 18px; left: 24px; font-size: 22px; text-transform: uppercase; letter-spacing: 0.25em; }
+#objective { position: absolute; top: 58px; left: 24px; max-width: 380px; display: flex; flex-direction: column; gap: 3px; text-shadow: 0 1px 4px #000; pointer-events: none; }
+#objective b { font-weight: normal; font-size: 14px; text-transform: uppercase; letter-spacing: 0.18em; color: var(--faded); }
+#objective strong { font-weight: normal; font-size: 23px; color: var(--bone); }
+#objective span { font-size: 16px; color: var(--faded); }
 #hint { position: absolute; bottom: 14px; width: 100%; text-align: center; font-size: 14px; color: var(--faded); }
 #pause { z-index: 5; background: rgba(4, 3, 2, 0.86); padding-bottom: 3vh; }
 
@@ -194,3 +198,4 @@ input:focus-visible { outline: 1px solid var(--bone); outline-offset: 3px; }
 #crosshair.aiming { width: 34px; height: 34px; opacity: 0.95; mask: none;
   background: radial-gradient(circle, #e8dfc8 2px, transparent 3px, transparent 12px, #e8dfc8 13px, #e8dfc8 14px, transparent 15px); }
 #crosshair.on:not(.hit) { filter: sepia(1) saturate(9) hue-rotate(-45deg); }
+#run-clock { position: absolute; margin: 0; top: 24px; left: 50%; transform: translateX(-50%); color: #e8dfc8; font-size: 1.5rem; letter-spacing: 0.12em; text-shadow: 0 2px 6px #000; font-variant-numeric: tabular-nums; }

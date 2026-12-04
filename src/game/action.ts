@@ -10,6 +10,7 @@ import {
   shoot, spawnEnemy, stepEnemy, strike, takeAmmo, takeWeapon, tickArsenal, use, WEAPON_IDS, WEAPONS,
   type Enemy, type Entrance, type Kind, type PickupKind, type WeaponId,
 } from './combat';
+import { inside } from './gauntlet';
 import { createHorde } from './horde';
 import { createHud } from './hud';
 import { createPickup, createTorch, createWeapon, type WeaponModel } from './items';
@@ -279,6 +280,10 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
 
   return {
     reset,
+    /** Holding any weapon yet? */
+    get armed() {
+      return !!arsenal.current;
+    },
     get dead() {
       return health <= 0;
     },
@@ -301,6 +306,11 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
     /** Knocked by something that is not an enemy. */
     harm(amount: number) {
       if (health > 0) hurt(amount);
+    },
+    notify: say,
+    /** The red edge of a hit, without losing health. */
+    jolt() {
+      pain = settings.reduceFlashing ? 0.35 : 0.8;
     },
     reload() {
       if (reload(arsenal)) audio.reloadSound(WEAPONS[arsenal.current!].reload);
@@ -363,7 +373,9 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
           // Whoever has been left far behind gives up.
           if (e.state === 'chasing' && Math.hypot(e.x - m.position.x, e.y - m.position.y, e.z - m.position.z) > 24) damageEnemy(e, e.health);
         }
-        director(dt, m);
+        // The dead keep out of the death run: it is dangerous enough.
+        if (inside(m.position)) for (const e of horde.enemies) damageEnemy(e, e.health);
+        else director(dt, m);
         atmosphere(dt, m);
       }
 
