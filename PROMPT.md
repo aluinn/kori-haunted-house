@@ -153,3 +153,30 @@ I like the demo. Keep what works and change only this:
    - Randomise place and timing so each run differs, with quiet gaps between them
    - Never spawn without a fair chance to react, and never leave the player with no way to fight
    - Keep the reduce-flashing toggle and volume slider
+
+## Update: winner's discount code
+- Winning means collecting all 4 clothing pieces and escaping the house
+- Win screen: Kori Club logo, "You survived", the discount code, a "Copy code" button and a "Use it now" button opening https://koriclub.com/discount/<CODE> in a new tab
+- Keep the code and offer text in one clearly labelled config setting, left blank for me to fill in. Never invent a code. If blank, show the win screen without the reward
+- Do not show the code anywhere before winning, and do not commit it to a public repository (use an environment variable, set in Vercel)
+- Show a short terms line taken from config (discount, expiry, one use per customer)
+- Main menu and intro text: "Survive the house to win a discount"
+- Add a developer-only way to preview the win screen locally, excluded from the live build
+
+## Update: collectibles and back accessories (overrides anything above that conflicts)
+### Collecting Kori items
+- The main objective is collecting Kori items, replacing "enter a room to tick it off"
+- Items: the Distressed Hooded Tank Top, grey wash zip hoodie, black flared sweatpants and grey wash sweatpants (add more from the wardrobe via config)
+- Each is a real 3D garment model in the game's art style with volume and fabric detail, matching the product photos in colour, wash, cut and logo placement. NOT a flat PNG or cutout plane
+- It hovers, slowly rotates and bobs, with an eerie glow, floating particles and a hum that gets louder nearby
+- Hidden in different rooms, some behind keys or ambushes
+- E to collect: pickup animation, card with a rotating 3D preview, name and "Shop this piece" button; the item unlocks in the wardrobe
+- HUD counter (0/4), minimap and full-map icons, mission text updated
+- Win by collecting all items and escaping through the front door; this triggers the discount win screen
+
+### Back accessories (character creator)
+- New "Back" slot, one at a time, with a "None" option, for both characters:
+  - Punk backpack: black, studs, patches, pins, chains, Kori logo patch
+  - Guitar worn on the back with a strap, original design, stickers
+  - Skateboard strapped to the back, deck underside facing out with kori_logo_white.png large and clear
+- Fits every outfit and hairstyle without clipping, moves with the character, shows in the preview (rotate to the back) and in game, and is saved with the look
