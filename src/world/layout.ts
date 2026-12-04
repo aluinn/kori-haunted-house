@@ -7,8 +7,9 @@ export const FLOOR_HEIGHT = 3.6;
 export const LEVELS = { basement: -FLOOR_HEIGHT, ground: 0, upper: FLOOR_HEIGHT } as const;
 export type Level = keyof typeof LEVELS;
 
-export const HOUSE = { x0: -12, x1: 12, z0: -18, z1: 0 };
-export const YARD = { x0: -22, x1: 22, z0: -24, z1: 26 };
+export const HOUSE = { x0: -12, x1: 12, z0: -30, z1: 0 };
+export const YARD = { x0: -22, x1: 22, z0: -36, z1: 26 };
+export const WING = -18; // where the back wing begins
 export const GATE = { z: 14, halfWidth: 2 };
 export const SPAWN = { x: 0, y: 0, z: 21 };
 
@@ -27,6 +28,14 @@ export const ROOMS: Room[] = [
   { name: 'Walk-in Wardrobe', level: 'upper', x0: -12, x1: -4, z0: -18, z1: -9 },
   { name: 'Attic', level: 'upper', x0: 4, x1: 12, z0: -18, z1: 0 },
   { name: 'Crypt', level: 'basement', x0: -12, x1: 12, z0: -18, z1: 0 },
+  // The back wing
+  { name: 'Dining Room', level: 'ground', x0: -12, x1: -4, z0: -30, z1: -18 },
+  { name: 'Chapel', level: 'ground', x0: -4, x1: 4, z0: -30, z1: -18 },
+  { name: 'Music Room', level: 'ground', x0: 4, x1: 12, z0: -30, z1: -18 },
+  { name: 'Nursery', level: 'upper', x0: -12, x1: -4, z0: -30, z1: -18 },
+  { name: 'Portrait Gallery', level: 'upper', x0: -4, x1: 4, z0: -30, z1: -18 },
+  { name: 'Sick Room', level: 'upper', x0: 4, x1: 12, z0: -30, z1: -18 },
+  { name: 'Catacombs', level: 'basement', x0: -12, x1: 12, z0: -30, z1: -18 },
 ];
 
 /** A wall along one axis. `at` is the fixed coordinate; doors are centres along the wall. */
@@ -52,18 +61,30 @@ function shell(level: Level, frontDoors: Wall['doors']): Wall[] {
   ];
 }
 
+/** The wall dividing old house from back wing, and the wing's two partitions. */
+function wing(level: Level): Wall[] {
+  return [
+    { level, axis: 'x', at: WING, from: -12, to: 12, doors: [door(-6, 1.6), door(0), door(8)] },
+    { level, axis: 'z', at: -4, from: -30, to: WING, doors: [door(-24)] },
+    { level, axis: 'z', at: 4, from: -30, to: WING, doors: [door(-24)] },
+  ];
+}
+
 export const WALLS: Wall[] = [
   ...shell('ground', [door(0, 2.6)]),
   { level: 'ground', axis: 'z', at: -4, from: -18, to: 0, doors: [door(-15), door(-3)] },
   { level: 'ground', axis: 'z', at: 4, from: -18, to: 0, doors: [door(-15), door(-3)] },
   { level: 'ground', axis: 'x', at: -9, from: -12, to: -4, doors: [door(-8)] },
+  ...wing('ground'),
 
   ...shell('upper', []),
   { level: 'upper', axis: 'z', at: -4, from: -18, to: 0, doors: [door(-15), door(-3)] },
   { level: 'upper', axis: 'z', at: 4, from: -18, to: 0, doors: [door(-15), door(-3)] },
   { level: 'upper', axis: 'x', at: -9, from: -12, to: -4, doors: [door(-8)] },
+  ...wing('upper'),
 
   ...shell('basement', []).map(({ exterior: _outside, ...wall }) => wall),
+  { level: 'basement', axis: 'x', at: WING, from: -12, to: 12, doors: [door(-9, 2.2), door(8, 2.2)] },
 ];
 
 /** up: ground to upper. down: ground to basement. Both run along the foyer walls. */
@@ -99,7 +120,8 @@ export const YARD_FLOORS: Slab[] = [
 
 export type PropKind =
   | 'sofa' | 'table' | 'fireplace' | 'counter' | 'shelf' | 'bed' | 'rail' | 'dresser'
-  | 'crate' | 'coffin' | 'pillar' | 'grave' | 'tree' | 'tower' | 'clock';
+  | 'crate' | 'coffin' | 'pillar' | 'grave' | 'tree' | 'tower' | 'clock'
+  | 'set'; // solid pieces of the back wing, drawn by wing.ts
 
 export interface Prop { kind: PropKind; level: Level; x: number; z: number; w: number; d: number; h: number }
 
@@ -115,7 +137,7 @@ export const PROPS: Prop[] = [
   prop('clock', 'ground', -2.4, -17.6, 0.6, 0.4, 2.4),
   // Kitchen
   prop('counter', 'ground', -11.4, -13.5, 0.9, 6, 0.95),
-  prop('counter', 'ground', -8, -17.4, 4, 0.9, 0.95),
+  prop('counter', 'ground', -9, -17.4, 3, 0.9, 0.95),
   prop('table', 'ground', -7.5, -13, 2.2, 1.3, 0.8),
   // Library
   prop('shelf', 'ground', 11.55, -9, 0.6, 15, 2.8),
@@ -127,11 +149,11 @@ export const PROPS: Prop[] = [
   prop('dresser', 'upper', -6.5, -0.6, 1.8, 0.6, 1.1),
   // Wardrobe
   prop('rail', 'upper', -11.3, -13.5, 0.7, 6.5, 1.9),
-  prop('rail', 'upper', -7.5, -17.3, 4.5, 0.7, 1.9),
+  prop('rail', 'upper', -9.4, -17.3, 3, 0.7, 1.9),
   prop('dresser', 'upper', -8, -13.5, 1.2, 2, 0.9),
   // Attic
   prop('crate', 'upper', 10.8, -16.6, 1.4, 1.4, 1.2),
-  prop('crate', 'upper', 9.2, -16.9, 1.1, 1.1, 0.9),
+  prop('crate', 'upper', 10.8, -15.1, 1.1, 1.1, 0.9),
   prop('crate', 'upper', 11, -9, 1.3, 1.3, 1.3),
   prop('crate', 'upper', 6.8, -7, 1, 1, 0.8),
   prop('coffin', 'upper', 9, -3.5, 1, 2.3, 0.7),
@@ -142,6 +164,27 @@ export const PROPS: Prop[] = [
   prop('coffin', 'basement', 8, -9, 1.1, 2.4, 0.9),
   prop('coffin', 'basement', 0, -15.5, 1.4, 2.8, 1.1),
   ...[-4.5, -9, -13.5].flatMap((z) => [-4, 6].map((x) => prop('pillar', 'basement', x, z, 0.8, 0.8, FLOOR_HEIGHT))),
+  // Dining room: the long table and sideboard
+  prop('set', 'ground', -8.8, -24, 1.5, 5, 0.8),
+  prop('set', 'ground', -11.5, -24, 0.7, 3.2, 1),
+  // Chapel: pews and altar
+  ...[-21, -26].flatMap((z) => [-2.4, 2.4].map((x) => prop('set', 'ground', x, z, 2, 0.6, 0.9))),
+  prop('set', 'ground', 0, -28.8, 2.4, 0.9, 1.1),
+  // Music room: the piano and its stool
+  prop('set', 'ground', 9.6, -27.4, 2.2, 1.6, 1.1),
+  prop('set', 'ground', 9.6, -25.8, 0.7, 0.4, 0.55),
+  // Nursery: three cots and the rocking chair
+  ...[-20.6, -24, -27.6].map((z) => prop('set', 'upper', -11, z, 1.5, 0.85, 1)),
+  prop('set', 'upper', -7, -28.4, 0.8, 0.8, 1),
+  // Gallery: busts on plinths
+  ...[-20.4, -27.4].flatMap((z) => [-3.3, 3.3].map((x) => prop('set', 'upper', x, z, 0.55, 0.55, 1.6))),
+  // Sick room: iron beds
+  ...[-20.6, -24, -27.6].map((z) => prop('set', 'upper', 10.6, z, 2.2, 1.05, 0.85)),
+  // Catacombs
+  prop('coffin', 'basement', -8, -24, 1.1, 2.4, 0.9),
+  prop('coffin', 'basement', 0, -27.5, 1.4, 2.6, 1.1),
+  prop('coffin', 'basement', 8, -24, 1.1, 2.4, 0.9),
+  ...[-4, 4].flatMap((x) => [-22, -26.5].map((z) => prop('pillar', 'basement', x, z, 0.8, 0.8, FLOOR_HEIGHT))),
   // Graveyard, either side of the path
   ...[3.5, 7, 10.5].flatMap((z) =>
     [-15, -11.5, -8, 8, 11.5, 15].map((x) => prop('grave', 'ground', x + ((z * 7) % 1.3) - 0.6, z, 0.9, 0.3, 1.1)),
@@ -150,8 +193,8 @@ export const PROPS: Prop[] = [
   prop('tower', 'ground', -13.45, -0.2, 2.8, 2.8, 11),
   prop('tower', 'ground', 13.45, -0.2, 2.8, 2.8, 11),
   // Pines inside the grounds
-  ...([[-4.6, 17], [4.8, 18], [-10, 20], [10.5, 19], [-18, 3], [18, 1.5], [-18.5, 12], [18, 12.5], [-17, -12], [17.5, -13],
-    [-9, -21], [8, -21.5], [-16, 23], [16.5, 23.5]] as const).map(([x, z]) => prop('tree', 'ground', x, z, 0.5, 0.5, 9)),
+  ...([[-4.6, 17], [4.8, 18], [-10, 20], [10.5, 19], [-18, 3], [18, 1.5], [-18.5, 12], [18, 12.5], [-17, -16], [17.5, -19],
+    [-9, -33], [8, -33.5], [-16, 23], [16.5, 23.5]] as const).map(([x, z]) => prop('tree', 'ground', x, z, 0.5, 0.5, 9)),
 ];
 
 /** The solid pieces of a wall: everything except its doorways, plus the lintels above them. */
@@ -211,7 +254,7 @@ function boundary(): Box[] {
 /** Stone buttresses and porch columns that stand proud of the walls: [x, z, size]. */
 export const BUTTRESSES: [number, number, number][] = [
   ...[-11.5, -5, 5, 11.5].map((x): [number, number, number] => [x, 0.42, 0.5]),
-  ...[-5, -9, -13].flatMap((z): [number, number, number][] => [[-12.42, z, 0.5], [12.42, z, 0.5]]),
+  ...[-5, -9, -13, -18, -23.5].flatMap((z): [number, number, number][] => [[-12.42, z, 0.5], [12.42, z, 0.5]]),
 ];
 export const COLUMNS: [number, number][] = [[-1.85, 0.55], [1.85, 0.55]];
 

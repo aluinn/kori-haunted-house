@@ -20,7 +20,7 @@ export function createHud() {
   let marked = 0;
 
   return {
-    update(dt: number, hp: number, a: Arsenal, message: string, pain: number) {
+    update(dt: number, hp: number, a: Arsenal, message: string, pain: number, aiming: boolean, onTarget: boolean) {
       health.style.width = `${(Math.max(0, hp) / MAX_HEALTH) * 100}%`;
       health.classList.toggle('low', hp <= 35);
       write(healthText, String(Math.max(0, Math.ceil(hp))));
@@ -32,6 +32,8 @@ export function createHud() {
       crosshair.hidden = !spec?.magazine;
       marked = Math.max(0, marked - dt);
       crosshair.classList.toggle('hit', marked > 0);
+      crosshair.classList.toggle('aiming', aiming);
+      crosshair.classList.toggle('on', onTarget);
       hurt.style.opacity = String(Math.min(0.85, pain));
     },
     hit() {

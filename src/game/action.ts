@@ -6,7 +6,7 @@ import { settings } from '../settings';
 import { rayFraction, type Box, type Collision, type Position } from '../world/physics';
 import { softDot } from '../world/grime';
 import {
-  ambushPoint, damageEnemy, HEAL, KINDS, MAX_HEALTH, newArsenal, PICKUP_REACH, PICKUPS, PUNCH, reload, select, cycle,
+  aimTarget, ambushPoint, damageEnemy, HEAL, KINDS, MAX_HEALTH, newArsenal, PICKUP_REACH, PICKUPS, PUNCH, reload, select, cycle,
   shoot, spawnEnemy, stepEnemy, strike, takeAmmo, takeWeapon, tickArsenal, use, WEAPON_IDS, WEAPONS,
   type Enemy, type Entrance, type Kind, type PickupKind, type WeaponId,
 } from './combat';
@@ -37,6 +37,7 @@ export interface Stance {
   flinching: boolean;
   blackout: boolean; // the torch cuts out as something arrives
   kick: number; // recoil, as camera pitch
+  assist: { yaw: number; pitch: number } | null; // how far the nearest target is from the crosshair
 }
 
 const forwardOf = (yaw: number, pitch: number) =>
@@ -97,6 +98,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
   let trigger = false;
   let pulled = false; // the trigger was pressed since the last step
   let aimHeld = false;
+  let aimLocked = false; // Q: stays aimed without holding anything
   let raised = 0; // seconds the gun stays up after firing
   let flash = 0;
   let swinging = 0;
@@ -108,7 +110,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
   let message = '';
   let messageTime = 0;
   let nearby: (typeof pickups)[number] | null = null;
-  let quiet = 9; // seconds until the next ambush may begin
+  let quiet = 5; // seconds until the next ambush may begin
   let ambushes = 0;
   let kills = 0;
   let beat = 0;
@@ -126,9 +128,9 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
   function reset() {
     arsenal = newArsenal();
     health = MAX_HEALTH;
-    trigger = pulled = aimHeld = flinch = false;
+    trigger = pulled = aimHeld = aimLocked = flinch = false;
     raised = flash = swinging = blow = flinching = pain = blackout = messageTime = beat = kick = 0;
-    quiet = 9;
+    quiet = 5;
     ambushes = kills = 0;
     voice = 2;
     trail.length = 0;
@@ -147,7 +149,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
     audio.hurtSound();
     if (health <= 0) {
       health = 0;
-      trigger = aimHeld = false;
+      trigger = aimHeld = aimLocked = false;
       died();
     }
   }
@@ -174,7 +176,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
     const from = m.camera.position;
     const centre = forwardOf(m.yaw, m.pitch);
     const skip = Math.max(0, from.distanceTo(new THREE.Vector3(m.position.x, m.position.y + 1.4, m.position.z)) - 0.4);
-    const spread = spec.spread * (aimHeld ? 0.45 : 1);
+    const spread = spec.spread * (aimHeld || aimLocked ? 0.35 : 1);
     for (let i = 0; i < spec.pellets; i++) {
       const dir = centre.clone().add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(spread * 2)).normalize();
       const hit = shoot(blockers, horde.enemies, from, dir, spec.range + skip, skip);
@@ -225,19 +227,24 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
     if (kind === 'ghost') burst(feet.setY(at.y + 1.2), 'mist', 8, 0.5, 0.8);
   }
 
-  /** Quiet stretches, then something comes. Only indoors, and only once you can defend yourself. */
+  /** Short quiet stretches, then something comes. Only indoors, and only once you can defend yourself. */
   function director(dt: number, m: Moment) {
     const alive = horde.enemies.filter((e) => e.state !== 'dying').length;
-    if (m.indoors < 0.8 || !arsenal.current || alive >= (kills >= 4 ? 3 : 2)) return;
+    const crowd = kills >= 4 ? 5 : kills >= 1 ? 3 : 2; // builds up as you fight back
+    if (m.indoors < 0.8 || !arsenal.current || alive >= crowd) return;
     quiet -= dt;
     if (quiet > 0) return;
-    quiet = 11 + Math.random() * 17;
-    const roll = Math.random();
-    const kind: Kind = ambushes === 0 || roll < 0.55 ? 'zombie' : roll < 0.8 ? 'ghost' : 'vampire';
-    const entrances = KINDS[kind].entrances;
-    const at = ambushPoint(world, m.position, m.yaw);
-    if (at) arrive(kind, entrances[Math.floor(Math.random() * entrances.length)], at, m);
-    else quiet = 2;
+    quiet = 5 + Math.random() * 6;
+    // Once you have found your feet they sometimes come in twos.
+    const pack = kills >= 2 && Math.random() < 0.4 ? Math.min(2, crowd - alive) : 1;
+    for (let i = 0; i < pack; i++) {
+      const roll = Math.random();
+      const kind: Kind = ambushes === 0 || roll < 0.65 ? 'zombie' : roll < 0.84 ? 'ghost' : 'vampire';
+      const entrances = KINDS[kind].entrances;
+      const at = ambushPoint(world, m.position, m.yaw);
+      if (at) arrive(kind, entrances[Math.floor(Math.random() * entrances.length)], at, m);
+      else quiet = 2;
+    }
   }
 
   function atmosphere(dt: number, m: Moment) {
@@ -284,8 +291,16 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
     aim(on: boolean) {
       aimHeld = on;
     },
+    toggleAim() {
+      if (arsenal.current && WEAPONS[arsenal.current].magazine) aimLocked = !aimLocked;
+      else say('Aiming needs a gun');
+    },
     release() {
-      trigger = pulled = aimHeld = false;
+      trigger = pulled = aimHeld = aimLocked = false;
+    },
+    /** Knocked by something that is not an enemy. */
+    harm(amount: number) {
+      if (health > 0) hurt(amount);
     },
     reload() {
       if (reload(arsenal)) audio.reloadSound(WEAPONS[arsenal.current!].reload);
@@ -376,15 +391,22 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
 
       const label: Record<PickupKind, string> = { pistol: 'pistol', shotgun: 'shotgun', smg: 'SMG', axe: 'fire axe', ammo: 'ammo', health: 'first aid' };
       const prompt = messageTime > 0 ? message : nearby ? `E · Pick up ${label[nearby.kind]}` : '';
-      hud.update(dt, health, arsenal, prompt, pain + (health > 0 && health <= 25 ? 0.18 : 0));
+      const gunInHand = !!arsenal.current && !!WEAPONS[arsenal.current].magazine;
+      if (!gunInHand) aimLocked = false;
+      const aiming = gunInHand && (aimHeld || aimLocked) && health > 0;
+      const eye = m.camera.position;
+      const skip = Math.max(0, eye.distanceTo(new THREE.Vector3(m.position.x, m.position.y + 1.4, m.position.z)) - 0.4);
+      const onTarget = gunInHand && !!shoot(blockers, horde.enemies, eye, forwardOf(m.yaw, m.pitch), 40, skip);
+      hud.update(dt, health, arsenal, prompt, pain + (health > 0 && health <= 25 ? 0.18 : 0), aiming, onTarget);
 
       const flinchNow = flinch;
       flinch = false;
       const gunHeld = !!arsenal.current && !!WEAPONS[arsenal.current].magazine;
       return {
         dead: health <= 0,
-        aiming: aimHeld && gunHeld,
-        gun: gunHeld && (aimHeld || trigger || raised > 0 || arsenal.reloading > 0),
+        aiming,
+        gun: gunHeld && (aiming || trigger || raised > 0 || arsenal.reloading > 0),
+        assist: aiming ? aimTarget(blockers, horde.enemies, eye, m.yaw, m.pitch) : null,
         reloading: arsenal.reloading > 0,
         shot: lastShot,
         recoiling: raised > 1.65,

@@ -12,6 +12,7 @@ import { loadMaterials } from './materials';
 import type { Box, Position, Ramp } from './physics';
 import { arch, extrude, rod, soft, turned } from './shapes';
 import { createWeather, type Weather } from './weather';
+import { createWing } from './wing';
 
 export interface LightSource {
   position: THREE.Vector3;
@@ -122,7 +123,7 @@ export async function createWorld(): Promise<World> {
   // Stone ceiling over the crypt, with the stairwell left open.
   for (const s of HOUSE_FLOORS.ground) b.box(m.crypt, { ...s, y0: s.y - 0.22, y1: s.y - 0.2 });
   // Ceiling beams, clear of the stairwell.
-  for (let z = -16.5; z < -1; z += 2.6) {
+  for (let z = HOUSE.z0 + 1.5; z < -1; z += 2.6) {
     for (const [x0, x1] of [[-11.8, -4.2], [4.2, 11.8]]) {
       b.box(m.darkwood, { x0, x1, y0: 3.24, y1: 3.4, z0: z - 0.08, z1: z + 0.08 });
       b.box(m.darkwood, { x0, x1, y0: 7.03, y1: 7.2, z0: z - 0.08, z1: z + 0.08 });
@@ -252,14 +253,14 @@ export async function createWorld(): Promise<World> {
       pane(x, y, -0.15, Math.PI);
     }
     for (const x of [-9, -5.5, 0, 5.5, 9]) {
-      windowAt(x, y, -18.21, Math.PI, n++ % 4 === 0);
-      pane(x, y, -17.85, 0, !(y < 3 && x < -4)); // not over the kitchen counters
+      windowAt(x, y, HOUSE.z0 - 0.21, Math.PI, n++ % 4 === 0);
+      pane(x, y, HOUSE.z0 + 0.15, 0);
     }
-    for (const z of [-2.2, -7, -11, -15.6]) {
+    for (const z of [-2.2, -7, -11, -15.6, -20.8, -27]) {
       windowAt(-12.21, y, z, -Math.PI / 2, n++ % 3 === 0);
       windowAt(12.21, y, z, Math.PI / 2, n++ % 3 === 0);
-      if (!(y < 3 && z < -10)) pane(-11.85, y, z, Math.PI / 2, !(y < 3 && (z < -9 || z === -4.5)));
-      if (y > 3) pane(11.85, y, z, -Math.PI / 2);
+      if (!(y < 3 && z < -10 && z > -18)) pane(-11.85, y, z, Math.PI / 2, !(y < 3 && (z < -9 || z === -4.5)));
+      if (y > 3 || z < -18) pane(11.85, y, z, -Math.PI / 2);
     }
   }
 
@@ -305,9 +306,10 @@ export async function createWorld(): Promise<World> {
     const shape = new THREE.Shape([new THREE.Vector2(-width / 2, 0), new THREE.Vector2(width / 2, 0), new THREE.Vector2(0, rise)]);
     add(m.roof, extrude(shape, depth, 2.5), x, y, z, turn);
   }
-  prism(19.2, 4.8, 24.7, 0, EAVES + 0.26, -9, Math.PI / 2);
-  for (let x = -12; x <= 12; x += 0.5) add(m.iron, new THREE.ConeGeometry(0.06, 0.5, 4), x, EAVES + 5.28, -9);
-  add(m.iron, rod(v(-12.35, EAVES + 5.08, -9), v(12.35, EAVES + 5.08, -9), 0.07));
+  const ridge = (HOUSE.z0 + HOUSE.z1) / 2;
+  prism(HOUSE.z1 - HOUSE.z0 + 1.2, 4.8, 24.7, 0, EAVES + 0.26, ridge, Math.PI / 2);
+  for (let x = -12; x <= 12; x += 0.5) add(m.iron, new THREE.ConeGeometry(0.06, 0.5, 4), x, EAVES + 5.28, ridge);
+  add(m.iron, rod(v(-12.35, EAVES + 5.08, ridge), v(12.35, EAVES + 5.08, ridge), 0.07));
   // Gables over the front.
   function gable(x: number, width: number, rise: number) {
     prism(width, rise, 2.6, x, EAVES + 0.26, -0.9);
@@ -615,19 +617,24 @@ export async function createWorld(): Promise<World> {
     }
   }
 
-  for (const [x, level, z] of [[-3.3, 0, -0.9], [3.3, 0, -0.9], [0, 0, -17.2], [-11.2, 0, -16.8], [4.8, 0, -17], [-3.3, 3.6, -0.9],
-    [3.3, 3.6, -17.2], [4.8, 3.6, -12], [-11, -3.6, -1.2], [11, -3.6, -16.8], [-2, -3.6, -16.6], [1, -3.6, -2]]) {
+  for (const [x, level, z] of [[-3.3, 0, -0.9], [3.3, 0, -0.9], [-1.7, 0, -17.2], [-11.2, 0, -16.8], [4.8, 0, -17], [-3.3, 3.6, -0.9],
+    [3.3, 3.6, -17.2], [4.8, 3.6, -12], [-11, -3.6, -1.2], [11, -3.6, -16.8], [-2, -3.6, -16.6], [1, -3.6, -2],
+    // the back wing
+    [-11.2, 0, -29.2], [-4.8, 0, -18.8], [-1.7, 0, -29], [1.7, 0, -29], [11.2, 0, -18.8], [-4.8, 3.6, -29.2], [3.3, 3.6, -18.8],
+    [4.8, 3.6, -29.2], [-11, -3.6, -29], [11, -3.6, -29], [2, -3.6, -28.8]]) {
     candelabrum(x, level, z);
   }
   // A little cold spill so no room is a black hole.
   for (const [x, y, z, color] of [[-8, 2.4, -4.5, 0x7a8cc0], [-8, 2.4, -13.5, 0x5f7cb0], [8, 2.4, -9, 0x6a5a9a], [-8, 6, -4.5, 0x8a5a80],
-    [-8, 6, -13.5, 0x7080b0], [8, 6, -9, 0x5a70a0], [-8, -1.2, -9, 0x3f9a72], [8, -1.2, -9, 0x6a48b0]]) {
+    [-8, 6, -13.5, 0x7080b0], [8, 6, -9, 0x5a70a0], [-8, -1.2, -9, 0x3f9a72], [8, -1.2, -9, 0x6a48b0], [-8, 2.4, -24, 0x5a6a90], [0, 2.8, -27, 0x8a2830], [8, 2.4, -24, 0x6a70a0],
+    [-8, 6, -24, 0x6a80a0], [0, 6, -24, 0x70608a], [8, 6, -24, 0x70a090], [-6, -1.2, -25, 0x3f9a72], [6, -1.2, -25, 0x6a48b0]]) {
     light(x, y, z, color, 2.5);
   }
 
   const interior = createInterior(m, light);
   const decay = await createDecay(m, add, { ground: (m.plum as THREE.MeshLambertMaterial).map!, upper: (m.teal as THREE.MeshLambertMaterial).map! }, light);
-  scene.add(interior.group, decay.group);
+  const wing = createWing(m, add, light, candle);
+  scene.add(interior.group, decay.group, wing.group);
 
   rug(m, add, 0, 0, -3.4, 3.1, 2.4); // foyer
   rug(m, add, -8.9, 0, -4.5, 3.2, 3.8); // living room
@@ -665,11 +672,13 @@ export async function createWorld(): Promise<World> {
       doorOpen = 0;
       doorsMoving = false;
       interior.reset();
+      wing.reset();
     },
     update(dt, camera, viewer, indoors) {
       time += dt;
       let creaked = interior.update(dt, time, viewer);
       decay.update(dt, time, camera, viewer, indoors);
+      wing.update(dt, time, viewer);
       forest.update(time);
       weather.update(dt, camera, indoors);
       paneRain.uniforms.time.value = time;

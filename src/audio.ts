@@ -310,3 +310,22 @@ export function heartbeat(strength: number): void {
   tone('sine', 62, 38, 0.7 * strength, 0.14);
   tone('sine', 54, 34, 0.5 * strength, 0.14, 0.17);
 }
+
+/** A few slow, sour notes from an out-of-tune piano. */
+export function piano(): void {
+  const notes = [220, 233, 311, 207, 370, 196];
+  let at = 0;
+  for (let i = 0; i < 4; i++) {
+    const f = notes[Math.floor(Math.random() * notes.length)];
+    tone('triangle', f, f * 0.992, 0.22, 1.4, at, 0.2);
+    tone('sine', f * 2.01, f * 2, 0.08, 0.7, at, 0.2);
+    at += 0.45 + Math.random() * 0.5;
+  }
+}
+
+export function crash(): void {
+  placed('lowpass', 900, 0.8, 1.2, 0.003, 0.7, 0, 0);
+  placed('highpass', 2200, 0.8, 0.45, 0.002, 0.35, 0.02, 0.2);
+  placed('bandpass', 600, 2, 0.5, 0.01, 0.5, 0.18, -0.2);
+  tone('sine', 110, 32, 0.8, 0.6);
+}

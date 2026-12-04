@@ -218,7 +218,7 @@ export function stepEnemy(e: Enemy, player: Position, dt: number, world: Collisi
     e.z += (gz / length) * step;
     e.y += Math.max(-dt * 1.5, Math.min(dt * 1.5, player.y - e.y));
   } else {
-    Object.assign(e, move(world, e, (gx / length) * step, (gz / length) * step));
+    Object.assign(e, move(world, e, (gx / length) * step, (gz / length) * step, 1)); // they clamber over debris
   }
   return 0;
 }
@@ -297,6 +297,32 @@ export function ambushPoint(world: Collision, player: Position, yaw: number, ran
   return null;
 }
 
+/**
+ * The living enemy nearest the crosshair, and the camera turn that would point at its chest.
+ * Null if nobody is close enough to the middle of the view.
+ */
+export function aimTarget(walls: Box[], enemies: Enemy[], eye: Position, yaw: number, pitch: number, cone = 0.2) {
+  let best: { yaw: number; pitch: number } | null = null;
+  let nearest = cone;
+  for (const e of enemies) {
+    if (e.state === 'dying') continue;
+    const chest = { x: e.x, y: e.y + 1.15, z: e.z };
+    if (rayFraction(walls, eye, chest, 0) < 1) continue;
+    const dx = chest.x - eye.x;
+    const dy = chest.y - eye.y;
+    const dz = chest.z - eye.z;
+    const flat = Math.hypot(dx, dz);
+    const turn = { yaw: Math.atan2(-dx, -dz) - yaw, pitch: Math.atan2(-dy, flat) - pitch };
+    turn.yaw = Math.atan2(Math.sin(turn.yaw), Math.cos(turn.yaw));
+    const off = Math.hypot(turn.yaw, turn.pitch);
+    if (off < nearest) {
+      nearest = off;
+      best = turn;
+    }
+  }
+  return best;
+}
+
 // ------------------------------------------------------------------ pickups
 export type PickupKind = WeaponId | 'ammo' | 'health';
 export const PICKUP_REACH = 1.8;
@@ -311,4 +337,7 @@ export const PICKUPS: [PickupKind, number, number, number][] = [
   ['smg', 8, 3.6, -12],
   ['ammo', -1.2, 0, -15.8], ['ammo', 6.5, 0, -8.8], ['ammo', 0.8, 3.6, -14], ['ammo', -6, 3.6, -6.5], ['ammo', 0.5, -3.6, -4],
   ['health', -5, 0, -16.4], ['health', 9.8, 0, -1.6], ['health', -6, 3.6, -16], ['health', 3.6, -3.6, -15],
+  // the back wing
+  ['ammo', -6, 0, -28], ['ammo', 6, 0, -19.5], ['ammo', 1.5, 3.6, -25], ['ammo', 6.5, 3.6, -28], ['ammo', -2, -3.6, -23],
+  ['health', 0, 0, -27], ['health', -5.2, 3.6, -19.4], ['health', 8, 3.6, -26], ['health', 5, -3.6, -28],
 ];

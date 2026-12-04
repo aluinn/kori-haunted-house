@@ -117,9 +117,12 @@ export async function createDecay(
     }
     for (const x of [-10.8, -7.8, -4.9, 5.1, 7.4, 10.9]) {
       peel(level, x, -0.16, Math.PI);
-      peel(level, x + 0.4, -17.84, 0);
+      peel(level, x + 0.4, HOUSE.z0 + 0.16, 0);
     }
-    for (const z of [-3, -8.2, -12.4]) peel(level, -11.84, z, WEST);
+    for (const z of [-3, -8.2, -12.4, -22.6, -25.8]) {
+      peel(level, -11.84, z, WEST);
+      if (z < -18) peel(level, 11.84, z, EAST);
+    }
   }
 
   // ---------------------------------------------------------------- windows boarded over from inside
@@ -135,12 +138,15 @@ export async function createDecay(
   }
   boards(-9.6, 1.05, -0.15, Math.PI, 3);
   boards(6.9, 1.05, -0.15, Math.PI, 4);
-  boards(0, 1.05, -17.85, 0, 5);
+  boards(0, 1.05, HOUSE.z0 + 0.15, 0, 5);
   boards(-11.85, 1.05, -7, WEST, 6);
   boards(-6.9, UP + 1.05, -0.15, Math.PI, 7);
   boards(11.85, UP + 1.05, -7, EAST, 8);
-  boards(5.5, UP + 1.05, -17.85, 0, 9);
-  boards(-9, UP + 1.05, -17.85, 0, 10);
+  boards(5.5, UP + 1.05, HOUSE.z0 + 0.15, 0, 9);
+  boards(-9, UP + 1.05, HOUSE.z0 + 0.15, 0, 10);
+  boards(-11.85, 1.05, -20.8, WEST, 11);
+  boards(11.85, 1.05, -27, EAST, 12);
+  boards(-11.85, UP + 1.05, -27, WEST, 13);
 
   // ---------------------------------------------------------------- broken furniture and rubble
   /** A chair assembled lying however `pose` leaves it. */
@@ -209,7 +215,7 @@ export async function createDecay(
   for (let i = 0; i < 90; i++) {
     const wall = random() < 0.5 ? -1 : 1;
     const r = between(0.03, 0.16) * (i % 9 === 0 ? 1.8 : 1);
-    add(m.crypt, new THREE.DodecahedronGeometry(r, 0).scale(1, 0.6, 1), wall * between(9.8, 11.6), DOWN + r * 0.4, between(-17.4, -1), random() * 6);
+    add(m.crypt, new THREE.DodecahedronGeometry(r, 0).scale(1, 0.6, 1), wall * between(9.8, 11.6), DOWN + r * 0.4, between(HOUSE.z0 + 0.6, -1), random() * 6);
   }
 
   // ---------------------------------------------------------------- cobwebs everywhere
@@ -261,7 +267,7 @@ export async function createDecay(
   // A torn shipping label on an attic crate.
   const label = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.42),
     new THREE.MeshLambertMaterial({ map: agedCard(black, '#b8ab8c', 640, 432, 9, true), transparent: true, alphaTest: 0.5 }));
-  label.position.set(8.63, UP + 0.5, -16.9);
+  label.position.set(10.23, UP + 0.5, -15.1);
   label.rotation.set(0, -Math.PI / 2, 0.11);
   group.add(label);
 
@@ -300,8 +306,8 @@ export async function createDecay(
   group.add(motes);
 
   const mistMap = softDot('120,130,150');
-  const mist = Array.from({ length: 70 }, (_, i) => {
-    const level = i < 26 ? DOWN : i < 52 ? 0 : UP;
+  const mist = Array.from({ length: 110 }, (_, i) => {
+    const level = i < 42 ? DOWN : i < 80 ? 0 : UP;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: mistMap, transparent: true, depthWrite: false, opacity: level === DOWN ? 0.13 : 0.065,
     }));

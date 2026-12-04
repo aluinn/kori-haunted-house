@@ -5,6 +5,7 @@ export interface Box {
   x0: number; x1: number;
   y0: number; y1: number;
   z0: number; z1: number;
+  low?: boolean; // fallen debris: can be jumped, and the dead clamber over it
 }
 
 /** A walkable flat rectangle. */
@@ -51,11 +52,12 @@ export function groundHeight(world: Collision, x: number, z: number, y: number):
   return best;
 }
 
-function pushOut(world: Collision, p: Position): void {
+function pushOut(world: Collision, p: Position, lift: number): void {
   const r = PLAYER_RADIUS;
   for (const b of world.solids) {
     // Ignore anything entirely below the knees or above the head.
     if (b.y1 <= p.y + 0.15 || b.y0 >= p.y + PLAYER_HEIGHT) continue;
+    if (b.low && lift > 0.1) continue;
     const nx = Math.max(b.x0, Math.min(p.x, b.x1));
     const nz = Math.max(b.z0, Math.min(p.z, b.z1));
     const dx = p.x - nx;
@@ -95,7 +97,7 @@ export function fall(j: Jump, dt: number): Jump {
 }
 
 /** Move by (dx, dz), sliding along walls and following floors and stairs. */
-export function move(world: Collision, from: Position, dx: number, dz: number): Position {
+export function move(world: Collision, from: Position, dx: number, dz: number, lift = 0): Position {
   const p = { ...from };
   // Small sub-steps so a slow frame can never tunnel through a wall.
   const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.1));
@@ -103,7 +105,7 @@ export function move(world: Collision, from: Position, dx: number, dz: number): 
     const before = { ...p };
     p.x += dx / steps;
     p.z += dz / steps;
-    pushOut(world, p);
+    pushOut(world, p, lift);
     const h = groundHeight(world, p.x, p.z, p.y);
     if (h === null || p.y - h > STEP) Object.assign(p, before); // no floor there
     else p.y = h;

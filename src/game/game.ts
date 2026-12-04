@@ -8,6 +8,7 @@ import { createWorld } from '../world/scene';
 import { loadCharacter, type Character } from '../character/character';
 import { loadLook } from '../character/look';
 import { FOG_COLOUR } from '../world/weather';
+import { createHazards } from './hazards';
 import { createAction, type Moment, type Stance } from './action';
 import { CINEMATIC_SECONDS, createCinematic, REVEAL_AT } from './cinematic';
 
@@ -18,7 +19,7 @@ const WALK_STRIDE = 1.5;
 const RUN_STRIDE = 5.2;
 const LANDING = 0.2; // seconds the knees take the weight
 const CAMERA_DISTANCE = 3.4;
-const AIM_DISTANCE = 2;
+const AIM_DISTANCE = 1.8;
 const MAX_PIXEL_RATIO = 1.5; // sharp on Retina screens without halving the frame rate
 const LIGHT_POOL = 12; // a fixed number keeps the frame rate steady
 
@@ -99,6 +100,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
   const action = await createAction(scene, collision, blockers, () => {
     fallen = 1e-3;
   });
+  const hazards = createHazards(scene, collision.solids, blockers);
   let aimed = 0; // eased 0..1
   let reach = CAMERA_DISTANCE;
   let flight: { at: number; play: (camera: THREE.PerspectiveCamera, t: number) => void } | null = null;
@@ -145,6 +147,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       if (e.code === 'KeyF') torchOn = !torchOn;
       else if (e.code === 'KeyE') action.interact();
       else if (e.code === 'KeyR') action.reload();
+      else if (e.code === 'KeyQ') action.toggleAim();
       else if (/^Digit[1-4]$/.test(e.code)) action.select(Number(e.code.slice(5)) - 1);
     }
     // defaultPrevented: that press of Space was used to skip the opening flight.
@@ -326,6 +329,14 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     const moment: Moment = { position, yaw, pitch, facing, camera, indoors };
     const stance = action.update(dt, moment);
     pitch = THREE.MathUtils.clamp(pitch - stance.kick, -0.7, 1.1);
+    // A gentle pull onto whatever is near the crosshair.
+    if (stance.assist) {
+      const pull = Math.min(1, dt * 5);
+      yaw += stance.assist.yaw * pull;
+      pitch = THREE.MathUtils.clamp(pitch + stance.assist.pitch * pull, -0.7, 1.1);
+    }
+    const knocked = hazards.update(dt, position);
+    if (knocked) action.harm(knocked);
     if (fallen) {
       lieDown(dt, moment, stance);
       return;
@@ -347,7 +358,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     let speed = 0;
     let turning = 0;
     if (pace) {
-      const next = move(collision, position, heading.x * pace * dt, heading.z * pace * dt);
+      const next = move(collision, position, heading.x * pace * dt, heading.z * pace * dt, jump.lift);
       speed = Math.min(pace, Math.hypot(next.x - position.x, next.z - position.z) / Math.max(dt, 1e-4)); // no jogging on the spot
       position = next;
       const turn = Math.atan2(-heading.x, -heading.z) - facing;
@@ -403,7 +414,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     // Aiming draws the camera in over the shoulder.
     aimed += (Number(stance.aiming) - aimed) * Math.min(1, dt * 12);
     reach = THREE.MathUtils.lerp(CAMERA_DISTANCE, AIM_DISTANCE, aimed);
-    const fov = 65 - aimed * 14;
+    const fov = 65 - aimed * 23;
     if (Math.abs(camera.fov - fov) > 0.05) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -463,6 +474,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
   async function begin() {
       await dress();
       action.reset();
+      hazards.reset();
       action.hideHeld();
       fallen = aimed = 0;
       reach = CAMERA_DISTANCE;
@@ -533,9 +545,10 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
         yaw = lookYaw;
         pitch = lookPitch;
       },
-      press(code: 'attack' | 'aim' | 'unaim' | 'release' | 'interact' | 'reload') {
+      press(code: 'attack' | 'toggle' | 'aim' | 'unaim' | 'release' | 'interact' | 'reload') {
         if (code === 'attack') action.attackDown();
         else if (code === 'release') action.attackUp();
+        else if (code === 'toggle') action.toggleAim();
         else if (code === 'aim') action.aim(true);
         else if (code === 'unaim') action.aim(false);
         else if (code === 'interact') action.interact();
