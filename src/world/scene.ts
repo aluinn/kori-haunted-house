@@ -678,7 +678,7 @@ export async function createWorld(): Promise<World> {
     },
     update(dt, camera, viewer, indoors) {
       time += dt;
-      let creaked = interior.update(dt, time, viewer);
+      let creaked = interior.update(dt, time, viewer, camera.position);
       decay.update(dt, time, camera, viewer, indoors);
       wing.update(dt, time, viewer);
       forest.update(time);

@@ -19,6 +19,12 @@ PHOTOS = {
     'grey-wash-sweatpants': ('washed tracksuit', '4d228', 'a8804'),
 }
 LEOPARD = 'leopard-print-waffle-hoodie'
+# Pieces with only a front photo (transparent background). The back is a plain patch of the same cloth,
+# given as (x0, x1, y0, y1) in fractions of the photo.
+FRONT_ONLY = {
+    'kori-distressed-tank': ('vest_black.png', (0.16, 0.43, 0.61, 0.88)),
+    'kori-flared-sweatpants': ('sweatpants_black_flared.png', (0.66, 0.76, 0.30, 0.56)),
+}
 
 
 def files(root, folder):
@@ -108,6 +114,17 @@ def build(root, out):
         if key.startswith('grey-wash'):  # deepen the pale wash so the white print stands out in game light
             halves = [np.clip(1 - (1 - h) * 1.8, 0, 1) for h in halves]
         save(np.concatenate(halves, axis=1), out / f'{key}.jpg')
+
+    for key, (name, (x0, x1, y0, y1)) in FRONT_ONLY.items():
+        front = load(root / 'public/assets' / name, work)
+        mask = silhouette(front)
+        swatch = front[int(y0 * SIZE):int(y1 * SIZE), int(x0 * SIZE):int(x1 * SIZE), :3]
+        swatch = np.concatenate([swatch, swatch[:, ::-1]], axis=1)
+        swatch = np.concatenate([swatch, swatch[::-1]], axis=0)
+        h, w, _ = swatch.shape
+        back = np.tile(swatch, (SIZE // h + 1, SIZE // w + 1, 1))[:SIZE, :SIZE]
+        masks[key] = [mask, mask[:, ::-1]]
+        save(np.concatenate([spread(front[..., :3], mask), back], axis=1), out / f'{key}.jpg')
 
     # Leopard: a clean swatch of the cloth from below the back print.
     back = next(f for f in files(root, LEOPARD) if f.name.startswith('10265'))

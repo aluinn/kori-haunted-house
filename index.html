@@ -9,6 +9,7 @@
   <body>
     <section id="gate" class="screen">
       <button id="enter" class="big" disabled>Loading…</button>
+      <p class="tagline">Survive the house to win a discount</p>
       <footer>
         <label>Volume <input type="range" data-setting="volume" min="0" max="100" /></label>
         <label>Reduce flashing <input type="checkbox" data-setting="reduce" /></label>
@@ -17,9 +18,11 @@
 
     <canvas id="intro" hidden></canvas>
     <button id="skip" hidden>Skip ▸▸</button>
+    <p id="intro-text" class="tagline" hidden>Survive the house to win a discount</p>
 
     <main id="menu" class="screen" hidden>
       <img class="logo" src="/assets/intro_logo_red_metal.png" alt="Kori Club" />
+      <p class="tagline">Survive the house to win a discount</p>
 
       <nav id="menu-buttons">
         <button id="start" class="big">Start</button>
@@ -35,6 +38,7 @@
           <dt>Shift</dt><dd>Sprint</dd>
           <dt>Space</dt><dd>Jump</dd>
           <dt>E</dt><dd>Pick up</dd>
+          <dt>M</dt><dd>Map</dd>
           <dt>F</dt><dd>Torch</dd>
           <dt>Left click</dt><dd>Attack</dd>
           <dt>Q / Right click</dt><dd>Aim</dd>
@@ -63,6 +67,7 @@
           <button data-view="body">Full body</button>
           <button data-view="upper">Upper body</button>
           <button data-view="face">Face</button>
+          <button data-view="back">Back view</button>
           <button data-toggle="spin" aria-pressed="false">Spin</button>
           <button data-toggle="bare" aria-pressed="false" hidden>Show chest</button>
           <span></span>
@@ -86,15 +91,43 @@
     <canvas id="game" hidden></canvas>
     <div id="game-ui" hidden>
       <p id="room"></p>
-      <div id="objective" role="status"><b></b><strong></strong><span></span></div>
+      <div id="objective" role="status"><b>Mission</b><strong></strong><span></span></div>
+      <p id="items">Pieces <b id="count">0/4</b></p>
+      <p id="banner" role="status"></p>
+      <canvas id="minimap" aria-label="Radar map"></canvas>
+      <canvas id="fullmap" aria-label="Full map. Press M to close" hidden></canvas>
       <div id="hurt"></div>
       <div id="crosshair" hidden></div>
       <p id="run-clock"></p>
       <p id="prompt" role="status"></p>
       <div id="health">Health <span id="health-text">100</span><div class="bar"><div id="health-fill"></div></div></div>
       <div id="weapon"><span id="weapon-name">Unarmed</span><span id="weapon-ammo"></span></div>
-      <p id="hint">WASD move · Shift sprint · Space jump · E pick up · Click attack · Q aim · R reload · 1–4 weapons · F torch · Esc pause</p>
+      <p id="hint">WASD move · Shift sprint · Space jump · E pick up · Click attack · Q aim · R reload · 1–4 weapons · F torch · M map · Esc pause</p>
     </div>
+    <section id="card" class="screen" hidden>
+      <div class="panel">
+        <p class="card-kicker">Unlocked in your wardrobe</p>
+        <canvas id="card-view" aria-label="Turning preview of the piece you found"></canvas>
+        <h1 id="card-name"></h1>
+        <a id="card-shop" class="big" target="_blank" rel="noopener noreferrer">Shop this piece ↗</a>
+        <button id="card-close" class="big">Keep exploring</button>
+      </div>
+    </section>
+    <section id="win" class="screen" hidden>
+      <div class="panel">
+        <img src="assets/kori_logo_white.png" alt="Kori Club" id="win-logo" />
+        <h1>You survived</h1>
+        <div id="win-reward">
+          <p id="win-offer"></p>
+          <p id="win-code"></p>
+          <button id="win-copy" class="big">Copy code</button>
+          <a id="win-use" class="big" target="_blank" rel="noopener noreferrer">Use it now ↗</a>
+          <p id="win-terms"></p>
+        </div>
+        <button id="win-again" class="big">Play again</button>
+        <button id="win-quit" class="big">Quit to menu</button>
+      </div>
+    </section>
     <section id="dead" class="screen" hidden>
       <div class="panel">
         <h1>You died</h1>

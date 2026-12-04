@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import * as audio from '../audio';
 import { settings } from '../settings';
+import { createHunt } from '../collect/hunt';
+import { ITEMS, type ClothingItem } from '../config';
 import { buildCollision, cameraBlockers, HOUSE, roomAt, SPAWN } from '../world/layout';
 import { fall, grounded, JUMP_SPEED, move, rayFraction, RISING_GRAVITY, type Jump, type Position } from '../world/physics';
 import { createWorld } from '../world/scene';
@@ -10,7 +12,7 @@ import { loadLook } from '../character/look';
 import { FOG_COLOUR } from '../world/weather';
 import { createGauntlet } from './gauntletView';
 import { createHazards } from './hazards';
-import { createObjectives } from './objectivesView';
+import { createMinimap } from './minimap';
 import { createAction, type Moment, type Stance } from './action';
 import { CINEMATIC_SECONDS, createCinematic, REVEAL_AT } from './cinematic';
 
@@ -40,6 +42,8 @@ export interface GameEvents {
   roomChanged(name: string): void;
   cinematicEnded(): void;
   died(): void;
+  collected(item: ClothingItem, garment: THREE.Group): void; // the pick-up has played: show its card
+  escaped(): void; // out of the front door with everything: you win
 }
 
 export async function createGame(canvas: HTMLCanvasElement, events: GameEvents): Promise<Game> {
@@ -104,7 +108,12 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
   });
   const hazards = createHazards(scene, collision.solids, blockers);
   const gauntlet = createGauntlet(scene, world.materials, lights, collision.solids);
-  const objectives = createObjectives(scene);
+  const hunt = await createHunt(scene, lights, collision.solids, blockers);
+  const minimap = createMinimap();
+  const $ = (id: string) => document.getElementById(id)!;
+  let mapOpen = false;
+  let bannerFor = 0;
+  let shown = '';
   let aimed = 0; // eased 0..1
   let reach = CAMERA_DISTANCE;
   let flight: { at: number; play: (camera: THREE.PerspectiveCamera, t: number) => void } | null = null;
@@ -149,7 +158,11 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     keys.add(e.code);
     if (!e.repeat && !flight && !action.dead) {
       if (e.code === 'KeyF') torchOn = !torchOn;
-      else if (e.code === 'KeyE') action.interact();
+      else if (e.code === 'KeyE') {
+        const used = hunt.interact(position);
+        if (!used.used) action.interact();
+        else if (used.message) action.notify(used.message);
+      } else if (e.code === 'KeyM') showMap(!mapOpen);
       else if (e.code === 'KeyR') action.reload();
       else if (e.code === 'KeyQ') action.toggleAim();
       else if (/^Digit[1-4]$/.test(e.code)) action.select(Number(e.code.slice(5)) - 1);
@@ -271,6 +284,39 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     else audio.creak();
   }
 
+  const mapNow = () => ({ player: position, yaw, pieces: hunt.remaining, enemies: action.enemies });
+
+  function showMap(open: boolean) {
+    mapOpen = open;
+    $('fullmap').hidden = !open;
+    if (open) {
+      keys.clear();
+      action.release();
+      bannerFor = 0;
+      $('banner').classList.remove('show');
+      minimap.drawFull(mapNow());
+    }
+  }
+
+  function banner(text: string) {
+    $('banner').textContent = text;
+    $('banner').classList.add('show');
+    bannerFor = 3.5;
+  }
+
+  /** The mission text and the counter. */
+  function showMission(dt: number) {
+    if (bannerFor > 0 && (bannerFor -= dt) <= 0) $('banner').classList.remove('show');
+    const { title, hint } = hunt.text;
+    const count = `${hunt.state.found.length}/${ITEMS.length}`;
+    if (shown === title + hint + count) return;
+    shown = title + hint + count;
+    const box = $('objective');
+    box.querySelector('strong')!.textContent = title;
+    box.querySelector('span')!.textContent = hint;
+    $('count').textContent = count;
+  }
+
   /** Chooses what the arms and body are doing on top of the legs. */
   function pose(who: Character, stance: Stance) {
     if (stance.swing) {
@@ -330,6 +376,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       return;
     }
     player.visible = true;
+    if (mapOpen) return; // the house waits while you read the map
     const moment: Moment = { position, yaw, pitch, facing, camera, indoors };
     const stance = action.update(dt, moment);
     pitch = THREE.MathUtils.clamp(pitch - stance.kick, -0.7, 1.1);
@@ -355,8 +402,6 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       jump = { lift: 0, rise: 0 };
       action.jolt();
     }
-    const done = objectives.update(dt, position, action.armed, !!trial.finished);
-    if (done && !trial.message) action.notify(done, 3);
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     let wanted = 0;
@@ -371,6 +416,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     // Ease in and out of a run instead of switching speed at once.
     pace += (wanted - pace) * Math.min(1, dt * (wanted > pace ? 7 : 11));
     if (!wanted && pace < 0.05) pace = 0;
+    const before = position;
     let speed = 0;
     let turning = 0;
     if (pace) {
@@ -456,6 +502,15 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     atmosphere(dt);
     lightRooms();
 
+    const found = hunt.update(dt, before, position, camera.position);
+    if (found.prompt) action.notify(found.prompt, 0.1);
+    if (found.banner) banner(found.banner);
+    if (found.ambush) action.surprise({ ...moment, position });
+    if (found.collected) events.collected(found.collected.item, found.collected.garment);
+    if (found.escaped) events.escaped();
+    showMission(dt);
+    minimap.update(dt, mapNow());
+
     const name = roomAt(position.x, position.y, position.z);
     if (name !== room) events.roomChanged((room = name));
   }
@@ -482,6 +537,8 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     cancelAnimationFrame(raf);
     keys.clear();
     action.release();
+    hunt.silence();
+    showMap(false);
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
@@ -493,7 +550,11 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       action.reset();
       hazards.reset();
       gauntlet.reset();
-      objectives.reset();
+      hunt.reset();
+      shown = '';
+      bannerFor = 0;
+      $('banner').classList.remove('show');
+      showMission(0);
       action.hideHeld();
       fallen = aimed = 0;
       reach = CAMERA_DISTANCE;
@@ -570,13 +631,17 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
         else if (code === 'toggle') action.toggleAim();
         else if (code === 'aim') action.aim(true);
         else if (code === 'unaim') action.aim(false);
-        else if (code === 'interact') action.interact();
+        else if (code === 'interact') {
+          if (!hunt.interact(position).used) action.interact();
+        }
         else action.reload();
       },
       ambush(kind: 'zombie', entrance: 'floor', x: number, y: number, z: number) {
         action.debug.spawn(kind, entrance, { x, y, z }, { position, yaw, pitch, facing, camera, indoors });
       },
-      state: () => ({ ...position, objective: objectives.step, lift: jump.lift, pace, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, flying: !!flight }),
+      hunt: () => ({ ...hunt.state, mission: hunt.text.title, hint: hunt.text.hint }),
+      grant: () => hunt.grant(),
+      state: () => ({ ...position, lift: jump.lift, pace, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, flying: !!flight }),
       seek(t: number) {
         if (flight) flight.at = t;
       },

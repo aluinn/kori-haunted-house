@@ -1,3 +1,4 @@
+import { REWARD } from './reward';
 import './style.css';
 import * as audio from './audio';
 import { SHOP_URL } from './config';
@@ -55,6 +56,7 @@ async function runIntro() {
   menu.hidden = true;
   canvas.hidden = false;
   skipButton.hidden = false;
+  $('intro-text').hidden = false;
   canvas.style.opacity = '1';
 
   const intro = playIntro(canvas, logo);
@@ -68,6 +70,7 @@ async function runIntro() {
   skipIntro = null;
   canvas.hidden = true;
   skipButton.hidden = true;
+  $('intro-text').hidden = true;
   menu.inert = false;
   audio.setDroneLevel(0.09);
   $('start').focus();
@@ -85,9 +88,9 @@ skipButton.addEventListener('click', () => skipIntro?.());
 window.addEventListener('keydown', (e) => {
   const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
   if (!step) return;
-  const list = !$('dead').hidden ? $('dead') : !pauseScreen.hidden ? pauseScreen : !menu.hidden && !$('menu-buttons').hidden ? $('menu-buttons') : null;
+  const list = !$('win').hidden ? $('win') : !$('dead').hidden ? $('dead') : !pauseScreen.hidden ? pauseScreen : !menu.hidden && !$('menu-buttons').hidden ? $('menu-buttons') : null;
   if (!list) return;
-  const items = [...list.querySelectorAll<HTMLElement>('.big')];
+  const items = [...list.querySelectorAll<HTMLElement>('.big')].filter((item) => item.getClientRects().length);
   const at = items.indexOf(document.activeElement as HTMLElement);
   e.preventDefault();
   items[at < 0 ? 0 : (at + step + items.length) % items.length].focus();
@@ -104,9 +107,45 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+/** The win screen, with the discount only if a code has been set. */
+function showWin(code = REWARD.code) {
+  $('win').hidden = false;
+  $('win-reward').hidden = !code;
+  $('win-offer').textContent = REWARD.offer;
+  $('win-code').textContent = code;
+  $<HTMLAnchorElement>('win-use').href = `${SHOP_URL}/discount/${encodeURIComponent(code)}`;
+  $('win-terms').textContent = [REWARD.discount, REWARD.expiry, REWARD.limit].filter(Boolean).join(' · ');
+  $('win-again').focus();
+}
+$('win-copy').addEventListener('click', () => {
+  void navigator.clipboard.writeText($('win-code').textContent ?? '').then(() => ($('win-copy').textContent = 'Copied'));
+});
+$('win-again').addEventListener('click', () => {
+  $('win').hidden = true;
+  void game?.then((g) => g.retry());
+});
+$('win-quit').addEventListener('click', () => {
+  $('win').hidden = true;
+  $('dead-quit').click();
+});
+// Developer preview only (removed from the live build): add ?win to the address,
+// or ?win&code=WHATEVER to see it with a code of your own typing.
+if (import.meta.env.DEV) {
+  const asked = new URLSearchParams(location.search);
+  if (asked.has('win')) showWin(asked.get('code') ?? REWARD.code);
+}
+
 // The 3D code is fetched in the background so the entry screen appears quickly.
 const gameModule = import('./game/game');
 let game: Promise<Game> | null = null;
+let card: ReturnType<typeof import('./collect/card').createCard> | null = null;
+$('card-close').addEventListener('click', () => {
+  card?.hide();
+  void game?.then((g) => g.resume());
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('card').hidden) $('card-close').click();
+});
 
 function showPause(show: boolean) {
   pauseScreen.hidden = !show;
@@ -124,6 +163,18 @@ async function startGame() {
           showPause(true);
         },
         roomChanged: (name) => ($('room').textContent = name),
+        collected: (item, garment) => {
+          void game?.then((g) => g.pause());
+          void import('./collect/card').then(({ createCard }) => {
+            card ??= createCard();
+            card.show(item, garment);
+          });
+        },
+        escaped: () => {
+          void game?.then((g) => g.pause());
+          gameUi.hidden = true;
+          showWin();
+        },
         died: () => {
           void game?.then((g) => g.pause());
           gameUi.hidden = true;

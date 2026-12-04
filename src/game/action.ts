@@ -280,6 +280,18 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
 
   return {
     reset,
+    /** Several at once, springing a trap. Fewer if you only have your fists. */
+    surprise(m: Moment) {
+      const cast: [Kind, Entrance][] = [['zombie', 'floor'], ['ghost', 'wall'], ['vampire', 'ceiling']];
+      for (const [kind, entrance] of cast.slice(0, arsenal.current ? 3 : 1)) {
+        const at = ambushPoint(world, m.position, m.yaw);
+        if (at) arrive(kind, entrance, at, m);
+      }
+      quiet = 12;
+    },
+    get enemies(): readonly Enemy[] {
+      return horde.enemies.filter((e) => e.state !== 'dying');
+    },
     /** Holding any weapon yet? */
     get armed() {
       return !!arsenal.current;

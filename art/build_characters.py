@@ -733,7 +733,7 @@ def build(sex, spec):
     split = joints['spine_01'][0][2] + 0.06
     legwear = [i for part in islands(parts['top']) if base['top'][part, 2].mean() <= split for i in part]
     waist = min(float(base['top'][legwear, 2].max()), joints['pelvis'][0][2] + 0.09)
-    for style in ('kori-music-jeans', 'fleece-drawstring-straight-leg-sweatpants', 'grey-wash-sweatpants'):
+    for style in ('kori-music-jeans', 'fleece-drawstring-straight-leg-sweatpants', 'grey-wash-sweatpants', 'kori-flared-sweatpants'):
         wardrobe.update(garments.trousers(style, whole, rig, joints, material, Mesh, waist, masks[style]))
     bpy.data.objects.remove(whole)
 
@@ -769,6 +769,17 @@ def build(sex, spec):
     bm.to_mesh(under_obj.data)
     bm.free()
     body_source = garments.duplicate(body, 'body_source')
+    # Skin normally hidden under sleeves, kept apart so a sleeveless top can show bare arms.
+    arm_ids = {i for i, g in enumerate(garments.dominant_groups(body)) if g.startswith(('upperarm', 'lowerarm', 'clavicle', 'spine_02', 'spine_03', 'breast'))}
+    arms = garments.duplicate(body, 'body_arms')
+    arm_faces = {p.index for p in body.data.polygons if all(i in keep for i in p.vertices)
+                 and any(i in covered for i in p.vertices) and any(i in arm_ids for i in p.vertices)}
+    bm = bmesh.new()
+    bm.from_mesh(arms.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.index not in arm_faces], context='FACES')
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    bm.to_mesh(arms.data)
+    bm.free()
     remove_vertices(body, [i for i in range(len(body.data.vertices)) if i not in keep or i in covered])
 
     for garment, lift in ((top, 0.003), (bottom, 0.0045)):
@@ -796,9 +807,9 @@ def build(sex, spec):
         rgba[..., :3] = np.where(cut, 0.0, 1.0)[..., None]
         save_image(rgba[::2, ::2], OUT / sex / 'top_alpha.png')
 
-    names = {'body': body, 'body_under': under_obj, 'top': top, 'bottom': bottom}
+    names = {'body': body, 'body_arms': arms, 'body_under': under_obj, 'top': top, 'bottom': bottom}
     names.update({k: parts[k] for k in ('shoes', 'eyes', 'brows', 'lashes', 'hair_long')})
-    mats = {'body': 'skin', 'body_under': 'skin', 'top': 'top', 'bottom': 'top', 'shoes': 'shoes', 'eyes': 'eyes',
+    mats = {'body': 'skin', 'body_arms': 'skin', 'body_under': 'skin', 'top': 'top', 'bottom': 'top', 'shoes': 'shoes', 'eyes': 'eyes',
             'brows': 'brows', 'lashes': 'lashes', 'hair_long': 'hairlong'}
     names = {k: o for k, o in names.items() if o is not None}
     for name, o in names.items():

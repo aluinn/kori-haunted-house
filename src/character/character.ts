@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { WARDROBE } from '../config';
+import { createGear, type Gear, type Worn } from './gear';
 import { SKINS, type Look } from './look';
 
 const BASE = `${import.meta.env.BASE_URL}models/characters/`;
@@ -241,6 +242,8 @@ const TRIM: Record<string, number> = {
   'kori-music-jeans': 0x2f3c40,
   'fleece-drawstring-straight-leg-sweatpants': 0x1d1c1f,
   'grey-wash-sweatpants': 0xc4c3c3,
+  'kori-distressed-tank': 0x2a282c,
+  'kori-flared-sweatpants': 0x101118,
 };
 
 /** A solid colour, visible only where the grey mask is white. */
@@ -364,6 +367,41 @@ export async function loadCharacter(sex: Look['sex']): Promise<Character> {
   // A mesh with several parts loads as a group, so match on the parent's name too.
   const named = (mesh: THREE.Object3D) => (mesh.name || mesh.parent?.name || '').replace(/_\d+$/, '');
 
+  // Back accessories hang from the upper spine. Both things below are measured while still standing,
+  // before any motion plays: the holder's place on the bone, and the shape of everything wearable.
+  root.updateMatrixWorld(true);
+  const holder = new THREE.Group();
+  model.getObjectByName('spine_03')!.attach(holder);
+  const neck = model.getObjectByName('neck_01')!.getWorldPosition(new THREE.Vector3()).y;
+  const wide = Math.abs(model.getObjectByName('upperarm_l')!.getWorldPosition(new THREE.Vector3()).x) / 0.16;
+  const surfaces = new Map<THREE.SkinnedMesh, Float32Array>();
+  const point = new THREE.Vector3();
+  for (const mesh of meshes) {
+    if (/^(eyes|brows|lashes|shoes|pierce_)/.test(named(mesh))) continue;
+    const kept: number[] = [];
+    for (let i = 0; i < mesh.geometry.getAttribute('position').count; i++) {
+      mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
+      if (Math.abs(point.x) < 0.24 && point.y > neck - 0.85 && point.y < neck + 0.35) kept.push(point.x, point.y, point.z);
+    }
+    surfaces.set(mesh, new Float32Array(kept));
+  }
+  let gear: Gear | null = null;
+  const everything = () => [...Object.values(materials), ...Object.values(wardrobe), ...(gear?.materials ?? [])];
+
+  /** Rebuilds what is on the back around the outfit and hair now showing. */
+  function carry(look: Look) {
+    if (gear) {
+      holder.remove(gear.root);
+      gear.dispose();
+      gear = null;
+    }
+    if (look.back === 'none') return;
+    const worn: Worn = { cloth: [], hair: [] };
+    for (const [mesh, points] of surfaces) if (mesh.visible) (named(mesh).startsWith('hair_') ? worn.hair : worn.cloth).push(points);
+    gear = createGear(look.back, worn, neck, wide, logo, materials.steel);
+    holder.add(gear.root);
+  }
+
   const motion = animate(root, model, gltf.animations);
 
   let version = 0;
@@ -423,8 +461,10 @@ export async function loadCharacter(sex: Look['sex']): Promise<Character> {
       else if (name === 'top') mesh.visible = look.top === 'basic' && !(bare && look.sex === 'male');
       // Skin under the plain tee shows when something else is worn over that area.
       else if (name === 'body_under') mesh.visible = look.sex === 'male' && (bare || look.top !== 'basic');
+      else if (name === 'body_arms') mesh.visible = look.top === 'kori-distressed-tank';
       else if (name === 'body_collar') mesh.visible = look.top !== 'basic';
     }
+    carry(look);
   }
 
   root.updateMatrixWorld(true);
@@ -524,7 +564,7 @@ export async function loadCharacter(sex: Look['sex']): Promise<Character> {
     bone: (name) => model.getObjectByName(name)!,
     setOpacity(opacity) {
       root.visible = opacity > 0.05;
-      for (const material of [...Object.values(materials), ...Object.values(wardrobe)]) {
+      for (const material of everything() as THREE.MeshStandardMaterial[]) {
         const cutout = material.alphaTest > 0 && material !== materials.eyes && material !== materials.top;
         material.depthWrite = opacity >= 0.99 || cutout;
         const faded = opacity < 1;
@@ -538,6 +578,7 @@ export async function loadCharacter(sex: Look['sex']): Promise<Character> {
     dispose() {
       motion.stop();
       for (const mesh of meshes) mesh.geometry.dispose();
+      gear?.dispose();
       for (const m of [...Object.values(materials), ...Object.values(wardrobe)]) {
         m.map?.dispose();
         m.normalMap?.dispose();

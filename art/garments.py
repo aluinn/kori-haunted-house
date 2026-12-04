@@ -105,6 +105,7 @@ def delete_faces(obj, keep_face):
 # Where each flat photo shows the garment, in 400ths of the photo (collar and hem rows, body sides,
 # and the image-right sleeve from shoulder to cuff with its half widths; the other sleeve mirrors it).
 TOP_PHOTO = {
+    'kori-distressed-tank': dict(collar=123, hem=394, left=38, right=359, shoulder=(300, 130), cuff=(350, 200), wide=20, narrow=15),
     'kori-henley': dict(collar=83, hem=319, left=116, right=284, shoulder=(272, 120), cuff=(366, 303), wide=21, narrow=12),
     'grey-wash-hoodie': dict(collar=90, hem=309, left=116, right=284, shoulder=(272, 132), cuff=(350, 292), wide=24, narrow=13),
 }
@@ -113,6 +114,7 @@ TOPS = {
     'black-zip-up': dict(zip=True, hood=True, pocket=True, logos=True),
     'leopard-print-waffle-hoodie': dict(zip=True, hood=True, pocket=False, logos=True, tile=(0.30, 0.19)),
     'grey-wash-hoodie': dict(zip=True, hood=True, pocket=False, logos=False, photo=True),
+    'kori-distressed-tank': dict(zip=False, hood=True, pocket=False, logos=False, photo=True, sleeveless=True),
     'kori-henley': dict(zip=False, hood=False, pocket=False, logos=False, photo=True, slim=True),
 }
 
@@ -183,6 +185,8 @@ def top(style_id, source, rig, joints, material, builder):
     shell = duplicate(source, prefix + 'body')
     groups = dominant_groups(shell)
     wanted = ('root', 'pelvis', 'spine', 'clavicle', 'upperarm', 'lowerarm', 'hand', 'neck', 'breast', 'thigh')
+    if style.get('sleeveless'):
+        wanted = tuple(w for w in wanted if w not in ('lowerarm', 'hand'))
     use = [g.startswith(wanted) for g in groups]
     delete_faces(shell, lambda f: all(use[v.index] for v in f.verts))
     bm = bmesh.new()
@@ -197,8 +201,15 @@ def top(style_id, source, rig, joints, material, builder):
         bmesh.ops.bisect_plane(bm, geom=list(geom), plane_co=Vector(point), plane_no=Vector(direction).normalized(),
                                clear_outer=True, dist=0.0005)
 
+    sleeveless = style.get('sleeveless', False)
     for side, sx in (('l', 1), ('r', -1)):
         wrist, elbow = J[f'hand_{side}'], J[f'lowerarm_{side}']
+        if sleeveless:  # cut across the top of the arm: a dropped, raw-edged armhole
+            shoulder = J[f'upperarm_{side}']
+            axis = (elbow - shoulder) / np.linalg.norm(elbow - shoulder)
+            # Only near the shoulder itself: the same plane would otherwise slice the sides off the body.
+            cut(shoulder + axis * 0.045, axis, lambda c, sx=sx, s=shoulder: c.x * sx > abs(s[0]) - 0.03 and c.z > s[2] - 0.22)
+            continue
         axis = (wrist - elbow) / np.linalg.norm(wrist - elbow)
         cut(wrist - axis * 0.012, axis, lambda c, sx=sx, e=elbow: c.x * sx > abs(e[0]) - 0.02)
     cut((0, 0, hem_z), (0, 0, -1), lambda c: abs(c.x) < 0.3 and c.z < hem_z + 0.12)
@@ -249,6 +260,11 @@ def top(style_id, source, rig, joints, material, builder):
     folds[cuff | hem_band] = 0
     if slim:
         folds *= 0.55
+
+    if sleeveless:  # no sleeves to bulk out: the shoulder lies close over the top of the arm
+        thick = np.where(arm, 0.012, thick * 0.8)
+        gap = np.where(arm, 0.008, gap)
+        folds[arm] = 0
 
     shaped = {}
     for name, co in keys.items():
@@ -632,7 +648,8 @@ def trousers(style_id, source, rig, joints, material, builder, waist_z, masks):
                 c = np.array([np.interp(z, levels, centre[:, 0]), np.interp(z, levels, centre[:, 1])])
                 rel = out[i, :2] - c
                 r = np.linalg.norm(rel)
-                want = np.interp(z, [hem_z, knee, crotch_z], [0.108, 0.097, 0.1])
+                widths = [0.15, 0.072, 0.095] if style_id == 'kori-flared-sweatpants' else [0.108, 0.097, 0.1]
+                want = np.interp(z, [hem_z, knee, crotch_z], widths)
                 blend = np.clip((crotch_z + 0.02 - z) / 0.12, 0, 1)
                 out[i, :2] = c + rel / max(r, 1e-5) * (r + (max(r, want) - r) * blend)
                 out[i, 0] = sx * max(out[i, 0] * sx, 0.005)  # the legs never cross over

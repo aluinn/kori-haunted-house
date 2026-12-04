@@ -41,3 +41,13 @@ test('the female character starts with long hair, without undoing choices alread
   assert.equal(upgrade({ ...DEFAULT_LOOK, hair: 'liberty' }).hair, 'long');
   assert.equal(upgrade({ ...DEFAULT_LOOK, hair: 'liberty', eyes: 'blue' }).hair, 'liberty');
 });
+
+test('the back accessory is saved with the look, and older saves start with none', () => {
+  assert.equal(DEFAULT_LOOK.back, 'none');
+  for (const back of ['backpack', 'guitar', 'skateboard'] as const) {
+    assert.equal(sanitise(JSON.parse(JSON.stringify({ ...DEFAULT_LOOK, back }))).back, back);
+  }
+  const { back: _, ...older } = DEFAULT_LOOK;
+  assert.equal(sanitise(older).back, 'none');
+  assert.equal(sanitise({ ...DEFAULT_LOOK, back: 'jetpack' }).back, 'none');
+});

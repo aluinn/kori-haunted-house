@@ -80,7 +80,7 @@ export interface Interior {
   /** Slams one open door well away from the viewer. Returns false if there is none. */
   slam(viewer: Position): boolean;
   /** Returns true on the frame a door starts to open, so it can creak. */
-  update(dt: number, time: number, viewer: Position): boolean;
+  update(dt: number, time: number, viewer: Position, eye?: { x: number; y: number; z: number }): boolean;
   reset(): void;
 }
 
@@ -233,7 +233,7 @@ export function createInterior(
       far[Math.floor(Math.random() * far.length)].closing = true;
       return true;
     },
-    update(dt, time, viewer) {
+    update(dt, time, viewer, eye) {
       let creaked = false;
       for (const d of doorways) {
         const sameFloor = Math.abs(viewer.y - d.at.y) < 1.5;
@@ -256,6 +256,8 @@ export function createInterior(
       chandeliers.forEach((c, i) => {
         c.rotation.z = c.userData.crooked + Math.sin(time * 0.9 + i) * 0.022;
         c.rotation.x = Math.sin(time * 0.7 + i * 2) * 0.016;
+        // Out of the way when the camera would be inside it.
+        c.visible = !eye || Math.hypot(eye.x - c.position.x, eye.z - c.position.z) > 1.7 || Math.abs(eye.y - (c.position.y - 0.62)) > 1.1;
       });
       pendulum.rotation.z = Math.sin(time * Math.PI) * 0.12;
       hands.forEach((hand, i) => (hand.rotation.z = -(time * (i % 2 ? 0.105 : 0.0087) + (i % 2 ? 1 : 5.3))));

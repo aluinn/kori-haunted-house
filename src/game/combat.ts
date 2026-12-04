@@ -341,5 +341,5 @@ export const PICKUPS: [PickupKind, number, number, number][] = [
   ['ammo', -6, 0, -28], ['ammo', 6, 0, -19.5], ['ammo', 1.5, 3.6, -25], ['ammo', 6.5, 3.6, -28], ['ammo', -2, -3.6, -23],
   ['health', 0, 0, -27], ['health', -5.2, 3.6, -19.4], ['health', 8, 3.6, -26], ['health', 5, -3.6, -28],
   // the prize at the end of the death run
-  ['shotgun', -8, -3.6, -76.6], ['ammo', -9.2, -3.6, -76.4], ['ammo', -6.8, -3.6, -76.4], ['health', -8, -3.6, -75.4],
+  ['shotgun', -8, -3.6, -77.3], ['ammo', -9.5, -3.6, -76.8], ['ammo', -6.5, -3.6, -76.8], ['health', -9.6, -3.6, -75.2],
 ];

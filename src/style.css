@@ -199,3 +199,27 @@ input:focus-visible { outline: 1px solid var(--bone); outline-offset: 3px; }
   background: radial-gradient(circle, #e8dfc8 2px, transparent 3px, transparent 12px, #e8dfc8 13px, #e8dfc8 14px, transparent 15px); }
 #crosshair.on:not(.hit) { filter: sepia(1) saturate(9) hue-rotate(-45deg); }
 #run-clock { position: absolute; margin: 0; top: 24px; left: 50%; transform: translateX(-50%); color: #e8dfc8; font-size: 1.5rem; letter-spacing: 0.12em; text-shadow: 0 2px 6px #000; font-variant-numeric: tabular-nums; }
+#card { z-index: 6; background: rgba(4, 3, 8, 0.84); }
+#card .panel { text-align: center; max-height: 96vh; overflow: auto; }
+#card h1 { font-size: 24px; margin: 4px 0 12px; }
+#card-view { display: block; width: 360px; height: 400px; max-height: 48vh; object-fit: contain; margin: 0 auto; background: radial-gradient(closest-side, rgba(120, 135, 230, 0.28), transparent); }
+.card-kicker { margin: 0; text-transform: uppercase; letter-spacing: 0.3em; font-size: 14px; color: var(--faded); }
+a.big { display: block; text-decoration: none; }
+/* The hunt: counter, health, pop-ups, maps and the win screen. */
+#items { position: absolute; top: 18px; right: 24px; margin: 0; font-size: 18px; text-transform: uppercase; letter-spacing: 0.2em; text-shadow: 0 1px 4px #000; }
+#items b { font-weight: normal; color: #ffd36a; }
+#health { top: 52px; right: 24px; left: auto; bottom: auto; }
+#minimap { position: absolute; left: 20px; bottom: 36px; width: 190px; height: 190px; pointer-events: none; }
+#fullmap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 94vw; max-height: 90vh; border: 1px solid #8d8268; z-index: 4; }
+#banner { position: absolute; top: 19%; width: 100%; margin: 0; text-align: center; font-size: 30px; text-transform: uppercase; letter-spacing: 0.3em; text-shadow: 0 0 18px #000, 0 2px 4px #000; opacity: 0; transition: opacity 0.6s; pointer-events: none; }
+#banner.show { opacity: 1; }
+#win { z-index: 6; background: rgba(4, 3, 2, 0.93); }
+#win .panel { text-align: center; max-height: 96vh; overflow: auto; }
+#win-logo { width: min(320px, 70vw); align-self: center; }
+#win-code { font-size: 34px; letter-spacing: 0.18em; border: 2px dashed #ffd36a; color: #ffd36a; padding: 10px 18px; margin: 12px auto; display: inline-block; user-select: all; }
+#win-terms, #win-offer { color: var(--faded); }
+.tagline { margin: 6px 0; text-transform: uppercase; letter-spacing: 0.22em; font-size: 15px; color: var(--bone); text-align: center; }
+#intro-text { position: fixed; left: 0; right: 0; bottom: 22px; z-index: 3; pointer-events: none; text-shadow: 0 0 8px #000; }
+#health { text-align: right; }
+#card .card-kicker { white-space: nowrap; }
+#win { background: rgba(4, 3, 2, 0.98); }

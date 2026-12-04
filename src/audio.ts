@@ -329,3 +329,43 @@ export function crash(): void {
   placed('bandpass', 600, 2, 0.5, 0.01, 0.5, 0.18, -0.2);
   tone('sine', 110, 32, 0.8, 0.6);
 }
+
+/** The low, wavering hum of something waiting to be found. Set its loudness from 0 to 1. */
+export function createHum() {
+  let gain: GainNode | null = null;
+  return {
+    set(level: number): void {
+      if (!ctx) return;
+      if (!gain) {
+        if (!level) return;
+        gain = ctx.createGain();
+        gain.gain.value = 0;
+        gain.connect(master);
+        const wobble = ctx.createOscillator();
+        const depth = ctx.createGain();
+        wobble.frequency.value = 3.1;
+        depth.gain.value = 2.5;
+        wobble.connect(depth);
+        wobble.start();
+        for (const [frequency, volume] of [[98, 0.5], [147.5, 0.25], [392, 0.07], [588.7, 0.04]]) {
+          const osc = ctx.createOscillator();
+          const part = ctx.createGain();
+          osc.frequency.value = frequency;
+          part.gain.value = volume;
+          depth.connect(osc.frequency);
+          osc.connect(part).connect(gain);
+          osc.start();
+        }
+      }
+      gain.gain.setTargetAtTime(level * 0.4, ctx.currentTime, 0.15);
+    },
+  };
+}
+
+/** A rising, ghostly chime. */
+export function collected(): void {
+  [392, 523.3, 622.3, 784, 1046.5].forEach((f, i) => {
+    tone('sine', f, f * 1.004, 0.2, 1.4, i * 0.09, 0.02);
+    tone('triangle', f * 2, f * 2.01, 0.05, 0.9, i * 0.09, 0.02);
+  });
+}

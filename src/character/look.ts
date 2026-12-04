@@ -28,6 +28,7 @@ const wearable = <S extends 'top' | 'bottom'>(slot: S) =>
   WARDROBE.filter((p): p is Extract<(typeof WARDROBE)[number], { slot: S }> => p.slot === slot).map((p) => [p.id, p.name] as const);
 export const TOPS = [['basic', 'Plain tee'] as const, ...wearable('top')];
 export const BOTTOMS = [['basic', 'Plain trousers'] as const, ...wearable('bottom')];
+export const BACKS = [['none', 'None'], ['backpack', 'Punk backpack'], ['guitar', 'Guitar'], ['skateboard', 'Skateboard']] as const;
 export const MAKEUP = [['eyeliner', 'Eyeliner'], ['nails', 'Black nails']] as const;
 
 type Id<T extends readonly (readonly [string, string])[]> = T[number][0];
@@ -41,6 +42,7 @@ export interface Look {
   bottom: (typeof BOTTOMS)[number][0];
   hair: Id<typeof HAIR>;
   hairColour: string;
+  back: Id<typeof BACKS>;
   piercings: Id<typeof PIERCINGS>[];
   tattoos: Id<typeof TATTOOS>[];
   makeup: Id<typeof MAKEUP>[];
@@ -55,6 +57,7 @@ export const DEFAULT_LOOK: Look = {
   bottom: 'basic',
   hair: 'long',
   hairColour: '#c4102c',
+  back: 'none',
   piercings: ['septum', 'stretchers', 'earchains'],
   tattoos: ['arms', 'chest'],
   makeup: ['eyeliner', 'nails'],
@@ -85,6 +88,7 @@ export function sanitise(value: unknown): Look {
     bottom: one('bottom', ids(BOTTOMS)),
     hair: one('hair', ids(HAIR)),
     hairColour: typeof v.hairColour === 'string' && /^#[0-9a-f]{6}$/i.test(v.hairColour) ? v.hairColour : DEFAULT_LOOK.hairColour,
+    back: one('back', ids(BACKS)),
     piercings: some('piercings', ids(PIERCINGS)),
     tattoos: some('tattoos', ids(TATTOOS)),
     makeup: some('makeup', ids(MAKEUP)),
@@ -105,6 +109,7 @@ export function randomLook(sex: Look['sex'], random: () => number = Math.random)
     bottom: pick(BOTTOMS)[0],
     hair: pick(HAIR)[0],
     hairColour: pick(HAIR_COLOURS),
+    back: pick(BACKS)[0],
     piercings: mix(PIERCINGS, 0.4),
     tattoos: mix(TATTOOS, 0.35),
     makeup: mix(MAKEUP, 0.55),
