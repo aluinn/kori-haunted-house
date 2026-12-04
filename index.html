@@ -34,10 +34,12 @@
           <dt>Mouse</dt><dd>Look</dd>
           <dt>Shift</dt><dd>Sprint</dd>
           <dt>Space</dt><dd>Jump</dd>
-          <dt>E</dt><dd>Interact</dd>
-          <dt>F</dt><dd>Flashlight</dd>
+          <dt>E</dt><dd>Pick up</dd>
+          <dt>F</dt><dd>Torch</dd>
           <dt>Left click</dt><dd>Attack</dd>
-          <dt>M</dt><dd>Full map</dd>
+          <dt>Right click</dt><dd>Aim</dd>
+          <dt>R</dt><dd>Reload</dd>
+          <dt>1 – 4 / Scroll</dt><dd>Change weapon</dd>
           <dt>Esc</dt><dd>Pause</dd>
         </dl>
         <button id="back" class="big">Back</button>
@@ -84,8 +86,20 @@
     <canvas id="game" hidden></canvas>
     <div id="game-ui" hidden>
       <p id="room"></p>
-      <p id="hint">WASD move · Mouse look · Shift sprint · Space jump · Esc pause</p>
+      <div id="hurt"></div>
+      <div id="crosshair" hidden></div>
+      <p id="prompt" role="status"></p>
+      <div id="health">Health <span id="health-text">100</span><div class="bar"><div id="health-fill"></div></div></div>
+      <div id="weapon"><span id="weapon-name">Unarmed</span><span id="weapon-ammo"></span></div>
+      <p id="hint">WASD move · Shift sprint · Space jump · E pick up · Click attack · Right click aim · R reload · 1–4 weapons · F torch · Esc pause</p>
     </div>
+    <section id="dead" class="screen" hidden>
+      <div class="panel">
+        <h1>You died</h1>
+        <button id="retry" class="big">Try again</button>
+        <button id="dead-quit" class="big">Quit to menu</button>
+      </div>
+    </section>
     <section id="pause" class="screen" hidden>
       <div class="panel">
         <h1>Paused</h1>

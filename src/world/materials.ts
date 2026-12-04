@@ -1,5 +1,6 @@
 // Surface materials made from the CC0 Poly Haven textures in public/textures.
 import * as THREE from 'three';
+import { wallpaper } from './grime';
 
 export type Materials = Awaited<ReturnType<typeof loadMaterials>>;
 
@@ -26,28 +27,32 @@ export async function loadMaterials() {
   const flat = (color: number) => new THREE.MeshLambertMaterial({ color });
   const glow = (color: number) => new THREE.MeshBasicMaterial({ color });
 
+  // Rotting wallpaper over the plaster, one storey to a repeat.
+  const paper = (colour: string, seed: number) =>
+    new THREE.MeshLambertMaterial({ map: wallpaper(plaster.map.image as HTMLImageElement, colour, seed), color: 0xc4bcb0 });
+
   return {
     textures: { leaves, mud, planks, bark, plaster },
     ground: surface(leaves, 0x9a948c),
     path: surface(mud, 0xa8a09a),
-    floor: surface(planks, 0xa6c0c8),
-    wood: surface(planks, 0x8e9294),
-    darkwood: surface(planks, 0x565a5c),
+    floor: surface(planks, 0x6f7c80),
+    wood: surface(planks, 0x6a6a68),
+    darkwood: surface(planks, 0x403f3e),
     facade: surface(blocks, 0x9b9aa6),
     trimstone: surface(flags, 0xb9b6b8),
     stone: surface(flags, 0x8c8a90),
     crypt: surface(blocks, 0x8c929c),
     roof: surface(slates, 0x77737f),
     bark: surface(bark, 0x8a7f76),
-    plum: surface(plaster, 0xa8849c),
-    teal: surface(plaster, 0x86a8ac),
+    plum: paper('88,52,58', 41),
+    teal: paper('62,76,62', 73),
     wine: surface(plaster, 0x6a2630),
     iron: new THREE.MeshStandardMaterial({ color: 0x17151b, roughness: 0.45, metalness: 0.7 }),
     brass: new THREE.MeshStandardMaterial({ color: 0x9a7838, roughness: 0.35, metalness: 0.8, emissive: 0x1a1204 }),
     cloth: surface(plaster, 0x4c1730),
-    curtain: new THREE.MeshLambertMaterial({ color: 0x4a0f1e, side: THREE.DoubleSide }),
+    curtain: new THREE.MeshLambertMaterial({ color: 0x33121a, side: THREE.DoubleSide }),
     // Smooth aged plaster: the bumps of the plaster texture without its patchy colour.
-    ceiling: new THREE.MeshLambertMaterial({ color: 0x8d857c, normalMap: plaster.normalMap }),
+    ceiling: new THREE.MeshLambertMaterial({ color: 0x57514a, normalMap: plaster.normalMap }),
     linen: surface(plaster, 0xc9c1b4),
     books: [flat(0x5c1c2a), flat(0x1b454b), flat(0x6b5122), flat(0x2e2440)],
     wax: flat(0xd9cfb4),

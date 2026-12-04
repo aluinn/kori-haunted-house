@@ -172,3 +172,141 @@ export function rumble(delay: number, strength: number): void {
 }
 
 export const creak = (): void => burst('bandpass', 420, 190, 0.35, 0.3, 1.5);
+
+// ---------- the house at night ----------
+/** A noise hit placed to one side, `delay` seconds from now. */
+function placed(type: BiquadFilterType, frequency: number, q: number, peak: number, attack: number, length: number, delay: number, pan: number): void {
+  if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const src = ctx.createBufferSource();
+  src.buffer = noise;
+  src.loop = true;
+  const filter = ctx.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.value = frequency;
+  filter.Q.value = q;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(peak, t + attack);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  const side = ctx.createStereoPanner();
+  side.pan.value = pan;
+  src.connect(filter).connect(gain).connect(side).connect(master);
+  track(src);
+  src.start(t, Math.random());
+  src.stop(t + length + 0.05);
+}
+
+/** Slow, heavy steps crossing the floor above. */
+export function footstepsOverhead(): void {
+  const from = Math.random() < 0.5 ? -0.8 : 0.8;
+  const count = 4 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < count; i++) {
+    const at = i * (0.62 + Math.random() * 0.1);
+    const pan = from * (1 - (2 * i) / count);
+    placed('lowpass', 130, 1, 0.9, 0.008, 0.28, at, pan);
+    placed('bandpass', 520, 6, 0.09, 0.05, 0.4, at + 0.06, pan); // the board complaining
+  }
+}
+
+/** Breathy syllables that are almost words. */
+export function whisper(): void {
+  const pan = Math.random() < 0.5 ? -0.9 : 0.9;
+  let at = 0;
+  for (let i = 0; i < 7; i++) {
+    const length = 0.12 + Math.random() * 0.22;
+    for (const formant of [900 + Math.random() * 900, 2400 + Math.random() * 1400]) {
+      placed('bandpass', formant, 9, 0.28, length * 0.4, length, at, pan);
+    }
+    at += length * (0.8 + Math.random() * 0.5);
+  }
+}
+
+export function doorSlam(): void {
+  placed('lowpass', 260, 1, 1.1, 0.004, 0.6, 0.2, 0);
+  placed('bandpass', 1500, 2, 0.35, 0.002, 0.14, 0.2, 0);
+  placed('lowpass', 90, 1, 0.8, 0.02, 1.4, 0.22, 0);
+}
+
+// ---------- the fight ----------
+/** A pitched note that slides, with a hard edge for impacts and voices. */
+function tone(type: OscillatorType, from: number, to: number, peak: number, length: number, delay = 0, pan = 0, lowpass = 6000): void {
+  if (!ctx) return;
+  const t = ctx.currentTime + delay;
+  const osc = ctx.createOscillator();
+  osc.type = type;
+  osc.frequency.setValueAtTime(from, t);
+  osc.frequency.exponentialRampToValueAtTime(to, t + length);
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.value = lowpass;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(peak, t + Math.min(0.03, length * 0.2));
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + length);
+  const side = ctx.createStereoPanner();
+  side.pan.value = pan;
+  osc.connect(filter).connect(gain).connect(side).connect(master);
+  track(osc);
+  osc.start(t);
+  osc.stop(t + length + 0.05);
+}
+
+export function gunshot(kind: 'pistol' | 'shotgun' | 'smg'): void {
+  const big = kind === 'shotgun' ? 1.5 : kind === 'smg' ? 0.7 : 1;
+  placed('highpass', 900, 0.7, 0.55 * Math.min(1.2, big), 0.001, 0.09, 0, 0);
+  placed('lowpass', 1400, 0.7, 0.9 * big, 0.002, 0.18 + 0.2 * big, 0, 0);
+  tone('triangle', 160 / big, 40, 0.5 * big, 0.16);
+}
+
+export const dryClick = (): void => placed('bandpass', 3200, 8, 0.5, 0.001, 0.04, 0, 0);
+
+export function reloadSound(seconds: number): void {
+  for (const [at, pitch] of [[0.1, 1800], [0.55, 1200], [0.68, 2600], [0.92, 2000]]) {
+    placed('bandpass', pitch, 5, 0.45, 0.002, 0.07, at * seconds, 0.15);
+  }
+}
+
+export const swish = (): void => placed('bandpass', 900, 2, 0.35, 0.09, 0.24, 0.12, 0);
+
+export function thud(): void {
+  placed('lowpass', 500, 1, 0.6, 0.002, 0.14, 0, 0);
+  tone('sine', 150, 55, 0.35, 0.13);
+}
+
+export function pickupSound(): void {
+  placed('bandpass', 2400, 4, 0.3, 0.003, 0.09, 0, 0);
+  tone('triangle', 520, 780, 0.12, 0.16, 0.05);
+}
+
+export function groan(kind: 'zombie' | 'vampire' | 'ghost', pan: number, loudness: number): void {
+  if (kind === 'ghost') {
+    tone('sine', 620, 330, 0.16 * loudness, 1.6, 0, pan);
+    tone('sine', 645, 352, 0.12 * loudness, 1.6, 0.05, pan);
+  } else if (kind === 'vampire') {
+    placed('highpass', 2600, 1, 0.4 * loudness, 0.15, 0.7, 0, pan);
+    tone('sawtooth', 340, 210, 0.08 * loudness, 0.6, 0, pan, 1500);
+  } else {
+    const pitch = 70 + Math.random() * 35;
+    tone('sawtooth', pitch * 1.4, pitch * 0.8, 0.35 * loudness, 1.1, 0, pan, 520);
+    tone('sawtooth', pitch * 1.43, pitch * 0.76, 0.25 * loudness, 1.1, 0.04, pan, 700);
+    placed('bandpass', 480, 3, 0.2 * loudness, 0.3, 1, 0, pan);
+  }
+}
+
+/** The jolt when something comes for you. Loud, but it obeys the volume slider. */
+export function sting(): void {
+  for (const pitch of [233, 247, 466, 698, 740]) tone('sawtooth', pitch * 1.06, pitch * 0.94, 0.13, 1.1, 0, 0, 3200);
+  placed('highpass', 3000, 0.7, 0.45, 0.004, 0.45, 0, 0);
+  tone('sine', 90, 34, 0.8, 0.9);
+}
+
+export function hurtSound(): void {
+  placed('lowpass', 700, 1, 0.8, 0.002, 0.2, 0, 0);
+  tone('sawtooth', 190, 90, 0.2, 0.28, 0.02, 0, 800);
+}
+
+export function heartbeat(strength: number): void {
+  tone('sine', 62, 38, 0.7 * strength, 0.14);
+  tone('sine', 54, 34, 0.5 * strength, 0.14, 0.17);
+}

@@ -36,11 +36,8 @@ GENDERS = {
         'light': 'young_caucasian_male', 'tan': 'young_asian_male', 'deep': 'young_african_male'}),
 }
 
-# Body and face options. Each becomes a blend shape the game can dial up or down.
+# Face options. Each becomes a blend shape the game can dial up or down. Each body has one build.
 VARIANTS = {
-    'slim': dict(macro=dict(weight=0.15, muscle=0.35)),
-    'heavy': dict(macro=dict(weight=1.0)),
-    'muscle': dict(macro=dict(muscle=1.0, weight=0.55)),
     'face_sharp': dict(targets={'cheek/{s}-cheek-bones-incr': 0.9, 'chin/chin-bones-incr': 0.7,
                                 'nose/nose-width1-decr': 0.7, 'cheek/{s}-cheek-volume-decr': 0.8}),
     'face_broad': dict(targets={'chin/chin-width-incr': 0.9, 'nose/nose-width2-incr': 0.8,
@@ -467,27 +464,46 @@ for s in 'lr':
         CHILD[f'{finger}_01_{s}'] = f'{finger}_02_{s}'
         CHILD[f'{finger}_02_{s}'] = f'{finger}_03_{s}'
 
-CLIPS = {'idle': 'Idle_Loop', 'walk': 'Walk_Loop', 'run': 'Sprint_Loop', 'jump': 'Jump_Start', 'land': 'Jump_Land',
-         'attack': 'Punch_Jab'}
+# Game name -> source motion, from the two Universal Animation Library packs (both CC0).
+CLIPS = {'idle': 'Idle_Loop', 'walk': 'Walk_Loop', 'run': 'Sprint_Loop', 'attack': 'Punch_Jab',
+         'torch': 'Idle_Torch_Loop', 'ready': 'Pistol_Idle_Loop', 'aim': 'Pistol_Aim_Neutral', 'shoot': 'Pistol_Shoot',
+         'reload': 'Pistol_Reload', 'swing': 'Sword_Attack', 'hurt': 'Hit_Chest', 'die': 'Death01'}
+CLIPS_2 = {'z_idle': 'Zombie_Idle_Loop', 'z_walk': 'Zombie_Walk_Fwd_Loop', 'z_attack': 'Zombie_Scratch', 'z_rise': 'LayToIdle'}
+GRIPPING = {'attack', 'torch', 'ready', 'aim', 'shoot', 'reload', 'swing'}  # fingers fully closed
+# The second pack already uses these skeleton names.
+BONES_2 = {k: ('Head' if k == 'head' else k) for k in SOURCE_BONES}
+LIBRARIES = (('anim1/x/AnimationLibrary_Godot_Standard.glb', CLIPS, SOURCE_BONES),
+             ('anim2/x/UAL2_Standard.glb', CLIPS_2, BONES_2))
 
 
 def retarget(rig):
+    made = []
+    for library, clips, bones in LIBRARIES:
+        made += retarget_from(rig, library, clips, bones)
+    rig.animation_data.action = None
+    # each action becomes one clip in the GLB, named after the game name
+    for action, name in zip(made, [*CLIPS, *CLIPS_2]):
+        action.name = name
+        action.use_fake_user = True
+
+
+def retarget_from(rig, library, clips, bones):
     scene = bpy.context.scene
     scene.render.fps = FPS
     before = set(bpy.data.objects)
     existing = set(bpy.data.actions)
-    bpy.ops.import_scene.gltf(filepath=str(ROOT / 'art-source/anim1/x/AnimationLibrary_Godot_Standard.glb'))
+    bpy.ops.import_scene.gltf(filepath=str(ROOT / 'art-source' / library))
     imported = [o for o in bpy.data.objects if o not in before]
     source = next(o for o in imported if o.type == 'ARMATURE')
     actions = {a.name.split('|')[-1]: a for a in bpy.data.actions if a not in existing}
 
     def src_rest(name):
-        return source.matrix_world @ source.data.bones[SOURCE_BONES[name]].matrix_local
+        return source.matrix_world @ source.data.bones[bones[name]].matrix_local
 
     rest = {b.name: b.matrix_local.copy() for b in rig.data.bones}
     key = {n: ('head' if n.lower() == 'head' else n) for n in rest}
     names = [b.name for b in rig.data.bones]  # parents come before children
-    mapped = {n: key[n] for n in names if key[n] in SOURCE_BONES and SOURCE_BONES[key[n]] in source.data.bones}
+    mapped = {n: key[n] for n in names if key[n] in bones and bones[key[n]] in source.data.bones}
     by_key = {v: k for k, v in mapped.items()}
 
     def basis(forward, across):
@@ -520,25 +536,21 @@ def retarget(rig):
     def damping(clip, k):
         """How much of the source motion to take: less gives relaxed hands and a natural stance."""
         if k.startswith(('index', 'middle', 'ring', 'pinky', 'thumb')):
-            return 1.0 if clip == 'attack' else 0.3
+            return 1.0 if clip in GRIPPING else 0.3
         if clip == 'idle' and k.startswith(('thigh', 'calf', 'foot', 'ball')):
             return 0.35
         return 1.0
 
-    relaxed = {}  # each bone's rotation on the first frame of idle
-    stance = None  # and the height the hips stand at
-    for out_name, src_name in CLIPS.items():
+    for out_name, src_name in clips.items():
         action = actions[src_name]
         source.animation_data.action = action
         if hasattr(source.animation_data, 'action_slot') and action.slots:
             source.animation_data.action_slot = action.slots[0]
         start, end = (int(round(v)) for v in action.frame_range)
         frames = []
-        if out_name == 'jump':
-            start += 4  # skip the wind-up crouch: the game leaves the ground at once
         for frame in range(start, end + 1):
             scene.frame_set(frame)
-            frames.append({n: source.matrix_world @ source.pose.bones[SOURCE_BONES[k]].matrix for n, k in mapped.items()})
+            frames.append({n: source.matrix_world @ source.pose.bones[bones[k]].matrix for n, k in mapped.items()})
 
         new = bpy.data.actions.new(out_name)
         rig.animation_data_create()
@@ -573,27 +585,12 @@ def retarget(rig):
                 q = m.to_quaternion()
                 if name in previous:
                     q.make_compatible(previous[name])
-                if name in mapped:
-                    if out_name == 'idle' and i == 0:
-                        relaxed[name] = q.copy()
-                        if mapped[name] == 'pelvis':
-                            stance = m.translation.copy()
-                    elif out_name in ('jump', 'land'):
-                        # The source holds its arms out and crouches deeply; take only part of both.
-                        arm = mapped[name].startswith(('clavicle', 'upperarm', 'lowerarm', 'hand'))
-                        amount = 0.4 if arm else (0.5 if out_name == 'land' else 1.0)
-                        if amount < 1:
-                            q = relaxed[name].slerp(q, amount)
-                            if name in previous:
-                                q.make_compatible(previous[name])
                 previous[name] = q
                 if name in mapped:
                     pb.rotation_quaternion = q
                     pb.keyframe_insert('rotation_quaternion', frame=i)
                     if mapped[name] == 'pelvis':
-                        # The game raises the whole character in a jump, so the hips stay put here.
-                        pb.location = (stance if out_name == 'jump'
-                                       else stance.lerp(m.translation, 0.5) if out_name == 'land' else m.translation)
+                        pb.location = m.translation
                         pb.keyframe_insert('location', frame=i)
         # Straight lines between frames: curved ones overshoot and flick limbs for a frame.
         for curve in new.fcurves:
@@ -605,12 +602,11 @@ def retarget(rig):
         pb.matrix_basis = Matrix.Identity(4)
     for o in imported:
         bpy.data.objects.remove(o)
+    # Drop the library's own actions, keeping ours (and those made from the other library).
     for a in list(bpy.data.actions):
-        if a not in made:
+        if a not in existing and a not in made:
             bpy.data.actions.remove(a)
-    for a, name in zip(made, CLIPS):
-        a.name = name
-        a.use_fake_user = True
+    return made
 
 
 # ---------------------------------------------------------------- assembling
@@ -692,7 +688,7 @@ def build(sex, spec):
     deleted = set(group_ids(body, lambda n: n.startswith('Delete.')).tolist())
     marks = landmarks(body, parts, joints, body_ids)
 
-    # Anchor extra pieces to the nearest skin point so they follow face and build changes.
+    # Anchor extra pieces to the nearest skin point so they follow face changes.
     skin_co = base['body'][body_ids]
 
     def anchor_of(point):

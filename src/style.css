@@ -175,3 +175,18 @@ input:focus-visible { outline: 1px solid var(--bone); outline-offset: 3px; }
 
 #intro { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 10; }
 #skip { position: fixed; right: 20px; bottom: 18px; z-index: 11; color: var(--bone); font-size: 14px; text-shadow: 1px 1px 0 #000; }
+
+/* The fight: health, ammo, crosshair and the red edge when hurt. */
+#hurt { position: fixed; inset: 0; opacity: 0; box-shadow: inset 0 0 160px 50px #6d0508; }
+#crosshair { position: absolute; top: 50%; left: 50%; width: 20px; height: 20px; translate: -50% -50%;
+  background: linear-gradient(#e8dfc8, #e8dfc8) center / 2px 100% no-repeat, linear-gradient(#e8dfc8, #e8dfc8) center / 100% 2px no-repeat;
+  mask: radial-gradient(circle, transparent 3px, #000 4px); opacity: 0.75; }
+#crosshair[hidden] { display: none; }
+#crosshair.hit { background: linear-gradient(#d0252a, #d0252a) center / 3px 100% no-repeat, linear-gradient(#d0252a, #d0252a) center / 100% 3px no-repeat; rotate: 45deg; opacity: 1; }
+#prompt { position: absolute; bottom: 24%; width: 100%; text-align: center; font-size: 20px; letter-spacing: 0.08em; }
+#health { position: absolute; left: 24px; bottom: 40px; font-size: 16px; text-transform: uppercase; letter-spacing: 0.15em; }
+#health .bar { width: 220px; height: 10px; margin-top: 6px; border: 1px solid var(--faded); background: #0008; }
+#health-fill { height: 100%; width: 100%; background: #8e1a1c; }
+#health-fill.low { background: #d0252a; }
+#weapon { position: absolute; right: 24px; bottom: 40px; display: grid; justify-items: end; text-transform: uppercase; letter-spacing: 0.15em; font-size: 16px; }
+#weapon-ammo { font-size: 30px; min-height: 36px; }

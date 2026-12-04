@@ -85,7 +85,7 @@ skipButton.addEventListener('click', () => skipIntro?.());
 window.addEventListener('keydown', (e) => {
   const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
   if (!step) return;
-  const list = !pauseScreen.hidden ? pauseScreen : !menu.hidden && !$('menu-buttons').hidden ? $('menu-buttons') : null;
+  const list = !$('dead').hidden ? $('dead') : !pauseScreen.hidden ? pauseScreen : !menu.hidden && !$('menu-buttons').hidden ? $('menu-buttons') : null;
   if (!list) return;
   const items = [...list.querySelectorAll<HTMLElement>('.big')];
   const at = items.indexOf(document.activeElement as HTMLElement);
@@ -124,6 +124,12 @@ async function startGame() {
           showPause(true);
         },
         roomChanged: (name) => ($('room').textContent = name),
+        died: () => {
+          void game?.then((g) => g.pause());
+          gameUi.hidden = true;
+          $('dead').hidden = false;
+          $('retry').focus();
+        },
         cinematicEnded: () => {
           skipIntro = null;
           skipButton.hidden = true;
@@ -211,6 +217,15 @@ $('resume').addEventListener('click', () => {
   showPause(false);
   $('resume').blur();
   void game?.then((g) => g.resume());
+});
+$('retry').addEventListener('click', () => {
+  $('dead').hidden = true;
+  $('retry').blur();
+  void game?.then((g) => g.retry()).catch((error) => console.error(error));
+});
+$('dead-quit').addEventListener('click', () => {
+  $('dead').hidden = true;
+  $('quit').click();
 });
 $('quit').addEventListener('click', () => {
   void game?.then((g) => g.stop());

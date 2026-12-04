@@ -15,7 +15,6 @@ export const SKINS = [
 
 export const FACES = [['natural', 'Natural'], ['face_sharp', 'Sharp'], ['face_broad', 'Broad'], ['face_soft', 'Soft']] as const;
 export const EYES = [['brown', '#6b3f1f'], ['green', '#4f7a45'], ['blue', '#3f6fa8'], ['grey', '#7d8790'], ['ice', '#b9d9e8']] as const;
-export const BUILDS = [['slim', 'Slim'], ['average', 'Average'], ['muscle', 'Athletic'], ['heavy', 'Heavy']] as const;
 export const HAIR = [
   ['liberty', 'Liberty spikes'], ['mohawk', 'Mohawk'], ['crop', 'Spiked crop'], ['shaved', 'Shaved'], ['long', 'Long dyed'],
 ] as const;
@@ -38,7 +37,6 @@ export interface Look {
   skin: (typeof SKINS)[number]['id'];
   face: Id<typeof FACES>;
   eyes: (typeof EYES)[number][0];
-  build: Id<typeof BUILDS>;
   top: (typeof TOPS)[number][0];
   bottom: (typeof BOTTOMS)[number][0];
   hair: Id<typeof HAIR>;
@@ -53,7 +51,6 @@ export const DEFAULT_LOOK: Look = {
   skin: 'porcelain',
   face: 'natural',
   eyes: 'green',
-  build: 'average',
   top: 'basic',
   bottom: 'basic',
   hair: 'liberty',
@@ -77,7 +74,6 @@ export function sanitise(value: unknown): Look {
     skin: one('skin', SKINS.map((s) => s.id)),
     face: one('face', ids(FACES)),
     eyes: one('eyes', ids(EYES)),
-    build: one('build', ids(BUILDS)),
     top: one('top', ids(TOPS)),
     bottom: one('bottom', ids(BOTTOMS)),
     hair: one('hair', ids(HAIR)),
@@ -98,7 +94,6 @@ export function randomLook(sex: Look['sex'], random: () => number = Math.random)
     skin: pick(SKINS).id,
     face: pick(FACES)[0],
     eyes: pick(EYES)[0],
-    build: pick(BUILDS)[0],
     top: pick(TOPS)[0],
     bottom: pick(BOTTOMS)[0],
     hair: pick(HAIR)[0],

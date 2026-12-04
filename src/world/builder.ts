@@ -13,7 +13,8 @@ export class Builder {
   }
 
   /** A box whose texture repeats every `tile` metres. */
-  box(material: THREE.Material, b: Box, tile = 2): void {
+  /** With `floor` given, textures on the upright faces start at that height. */
+  box(material: THREE.Material, b: Box, tile = 2, floor?: number): void {
     const w = b.x1 - b.x0;
     const h = b.y1 - b.y0;
     const d = b.z1 - b.z0;
@@ -24,7 +25,9 @@ export class Builder {
     const faces = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
     for (let i = 0; i < uv.count; i++) {
       const [u, v] = faces[Math.floor(i / 4)];
-      uv.setXY(i, (uv.getX(i) * u) / tile, (uv.getY(i) * v) / tile);
+      const face = Math.floor(i / 4);
+      const lift = floor !== undefined && face !== 2 && face !== 3 ? (b.y0 - floor) / tile : 0;
+      uv.setXY(i, (uv.getX(i) * u) / tile, (uv.getY(i) * v) / tile + lift);
     }
     geometry.translate(b.x0 + w / 2, b.y0 + h / 2, b.z0 + d / 2);
     this.add(material, geometry);

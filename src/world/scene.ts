@@ -1,6 +1,7 @@
 // Builds the mansion: architecture, interiors, furniture and the things that move.
 import * as THREE from 'three';
 import { Builder } from './builder';
+import { createDecay } from './decay';
 import { createForest } from './forest';
 import {
   BUTTRESSES, COLUMNS, FLOOR_HEIGHT, GATE, HOUSE, HOUSE_FLOORS, LEVELS, PROPS, STAIRS, WALLS, wallBoxes, YARD,
@@ -25,6 +26,8 @@ export interface World {
   weather: Weather;
   /** Moves everything that moves. `viewer` is whoever the doors should open for. */
   update(dt: number, camera: THREE.Camera, viewer: Position, indoors: number): boolean; // true when a door creaks
+  /** Slams an open inner door far from the viewer; false if none is open. */
+  slamDoor(viewer: Position): boolean;
   /** Closes the doors again for a new run. */
   reset(): void;
 }
@@ -41,8 +44,11 @@ export async function createWorld(): Promise<World> {
 
   const b = new Builder();
   const lights: LightSource[] = [];
-  const light = (x: number, y: number, z: number, color: number, intensity: number, flicker = false) =>
-    lights.push({ position: v(x, y, z), color, intensity, flicker });
+  const light = (x: number, y: number, z: number, color: number, intensity: number, flicker = false) => {
+    const source = { position: v(x, y, z), color, intensity, flicker };
+    lights.push(source);
+    return source;
+  };
   const flames: { x: number; y: number; z: number; size: number }[] = [];
   const add = (material: THREE.Material, g: THREE.BufferGeometry, x = 0, y = 0, z = 0, turn = 0) =>
     b.add(material, g.rotateY(turn).translate(x, y, z));
@@ -84,7 +90,8 @@ export async function createWorld(): Promise<World> {
     const y = LEVELS[wall.level];
     for (const box of wallBoxes(wall)) {
       const reachesAbove = box.y1 === y + FLOOR_HEIGHT;
-      b.box(paper[wall.level], reachesAbove ? { ...box, y1: box.y1 - 0.01 } : box);
+      const storey = wall.level === 'basement' ? undefined : y;
+      b.box(paper[wall.level], reachesAbove ? { ...box, y1: box.y1 - 0.01 } : box, storey === undefined ? 2 : FLOOR_HEIGHT, storey);
       if (wall.exterior) b.box(m.facade, cladding(wall, box));
       if (wall.level !== 'basement' && box.y0 === y) {
         const [from, to] = wall.axis === 'x' ? [box.x0, box.x1] : [box.z0, box.z1];
@@ -612,14 +619,15 @@ export async function createWorld(): Promise<World> {
     [3.3, 3.6, -17.2], [4.8, 3.6, -12], [-11, -3.6, -1.2], [11, -3.6, -16.8], [-2, -3.6, -16.6], [1, -3.6, -2]]) {
     candelabrum(x, level, z);
   }
-  // Soft coloured fill so each room has its own mood.
-  for (const [x, y, z, color, power] of [[-8, 2.6, -4.5, 0xff7a4a, 5], [-8, 2.6, -13.5, 0x8fb4ff, 5], [8, 2.6, -9, 0xb56bff, 6],
-    [-8, 6.2, -4.5, 0xff4fa0, 5], [-8, 6.2, -13.5, 0xff8fd0, 6], [8, 6.2, -9, 0x6f8fd0, 5], [-8, -1.2, -9, 0x55d0a0, 7], [8, -1.2, -9, 0x8a5cff, 7]]) {
-    light(x, y, z, color, power);
+  // A little cold spill so no room is a black hole.
+  for (const [x, y, z, color] of [[-8, 2.4, -4.5, 0x7a8cc0], [-8, 2.4, -13.5, 0x5f7cb0], [8, 2.4, -9, 0x6a5a9a], [-8, 6, -4.5, 0x8a5a80],
+    [-8, 6, -13.5, 0x7080b0], [8, 6, -9, 0x5a70a0], [-8, -1.2, -9, 0x3f9a72], [8, -1.2, -9, 0x6a48b0]]) {
+    light(x, y, z, color, 2.5);
   }
 
   const interior = createInterior(m, light);
-  scene.add(interior.group);
+  const decay = await createDecay(m, add, { ground: (m.plum as THREE.MeshLambertMaterial).map!, upper: (m.teal as THREE.MeshLambertMaterial).map! }, light);
+  scene.add(interior.group, decay.group);
 
   rug(m, add, 0, 0, -3.4, 3.1, 2.4); // foyer
   rug(m, add, -8.9, 0, -4.5, 3.2, 3.8); // living room
@@ -628,6 +636,14 @@ export async function createWorld(): Promise<World> {
   rug(m, add, 0, LEVELS.upper, -14.5, 3, 4.6); // landing
 
   b.build(scene);
+  // Solid things throw and catch the torch's shadows.
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    const material = mesh.material as THREE.Material | undefined;
+    if (!mesh.isMesh || !material || material.transparent || material instanceof THREE.MeshBasicMaterial || material instanceof THREE.ShaderMaterial) return;
+    if (forest.group.getObjectById(mesh.id)) return;
+    mesh.castShadow = mesh.receiveShadow = true;
+  });
 
   // ====================================================================== moving parts
   const flameMesh = new THREE.InstancedMesh(
@@ -644,6 +660,7 @@ export async function createWorld(): Promise<World> {
     scene,
     lights,
     weather,
+    slamDoor: (viewer) => interior.slam(viewer),
     reset() {
       doorOpen = 0;
       doorsMoving = false;
@@ -652,6 +669,7 @@ export async function createWorld(): Promise<World> {
     update(dt, camera, viewer, indoors) {
       time += dt;
       let creaked = interior.update(dt, time, viewer);
+      decay.update(dt, time, camera, viewer, indoors);
       forest.update(time);
       weather.update(dt, camera, indoors);
       paneRain.uniforms.time.value = time;

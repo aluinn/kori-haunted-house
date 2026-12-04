@@ -20,7 +20,9 @@ export function curtains(m: Materials, add: Add, x: number, y: number, z: number
       const height = p.getY(i) / 2.55 + 0.5;
       const waist = Math.exp(-(((height - 0.38) / 0.16) ** 2));
       const width = 0.44 - waist * 0.26;
-      p.setXYZ(i, side * (0.84 - width * (1 - across)), height * 2.55,
+      // The bottom edge hangs in rags.
+      const torn = height < 0.04 ? Math.abs(Math.sin(across * 23 + x * 5 + side)) * 0.55 : 0;
+      p.setXYZ(i, side * (0.84 - width * (1 - across)), height * 2.55 + torn,
         0.11 + Math.sin(across * Math.PI * 7) * 0.035 * (1 - waist * 0.5));
     }
     // Mirroring turns the faces round, so swap the winding back.
@@ -46,7 +48,7 @@ export function rug(m: Materials, add: Add, x: number, y: number, z: number, w: 
   }
 }
 
-function cobwebTexture(): THREE.CanvasTexture {
+export function cobwebTexture(): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -75,6 +77,8 @@ function cobwebTexture(): THREE.CanvasTexture {
 
 export interface Interior {
   group: THREE.Group;
+  /** Slams one open door well away from the viewer. Returns false if there is none. */
+  slam(viewer: Position): boolean;
   /** Returns true on the frame a door starts to open, so it can creak. */
   update(dt: number, time: number, viewer: Position): boolean;
   reset(): void;
@@ -107,13 +111,13 @@ export function createInterior(
       return { hinge, side };
     });
     group.add(frame);
-    return { alongX, at: frame.position.clone(), leaves, open: 0, direction: 0 };
+    return { alongX, at: frame.position.clone(), leaves, open: 0, direction: 0, closing: false };
   }));
 
   // ---------- chandeliers (they sway) ----------
   const chandeliers = ([
-    [0, 2.7, -3.4, 12], [0, 6.3, -9, 12], [-8, 2.65, -4.5, 10], [-7.5, 2.65, -13, 9], [8, 2.65, -3, 10],
-    [-8, 6.25, -4.5, 10], [-9.2, 6.25, -13.5, 9], [8, 6.25, -9, 8],
+    [0, 2.7, -3.4, 6], [0, 6.3, -9, 4], [-8, 2.65, -4.5, 3], [-7.5, 2.65, -13, 0], [8, 2.65, -3, 4],
+    [-8, 6.25, -4.5, 3], [-9.2, 6.25, -13.5, 0], [8, 6.25, -9, 0],
   ] as const).map(([x, y, z, power]) => {
     const hung = new THREE.Group();
     hung.position.set(x, y + 0.72, z);
@@ -131,7 +135,9 @@ export function createInterior(
     }
     parts.build(hung);
     group.add(hung);
-    light(x, y - 0.2, z, 0xffc88a, power, true);
+    if (power) light(x, y - 0.2, z, 0xffc88a, power, true);
+    else hung.rotation.set(0.12, 0, -0.2); // burnt out and hanging crooked
+    hung.userData.crooked = hung.rotation.z;
     return hung;
   });
 
@@ -215,7 +221,16 @@ export function createInterior(
   return {
     group,
     reset() {
-      for (const d of doorways) d.direction = d.open = 0;
+      for (const d of doorways) {
+        d.direction = d.open = 0;
+        d.closing = false;
+      }
+    },
+    slam(viewer) {
+      const far = doorways.filter((d) => d.open === 1 && Math.hypot(viewer.x - d.at.x, viewer.z - d.at.z) > 6);
+      if (!far.length) return false;
+      far[Math.floor(Math.random() * far.length)].closing = true;
+      return true;
     },
     update(dt, time, viewer) {
       let creaked = false;
@@ -227,12 +242,18 @@ export function createInterior(
           creaked = true;
         }
         // Once opened they stay open, so they never shut between you and the camera.
-        if (d.direction) d.open = Math.min(1, d.open + dt / 0.9);
+        if (d.closing) {
+          d.open = Math.max(0, d.open - dt / 0.22);
+          if (d.open === 0) {
+            d.closing = false;
+            d.direction = 0;
+          }
+        } else if (d.direction) d.open = Math.min(1, d.open + dt / 0.9);
         const eased = d.open * d.open * (3 - 2 * d.open);
         for (const { hinge, side } of d.leaves) hinge.rotation.y = side * d.direction * eased * 1.6;
       }
       chandeliers.forEach((c, i) => {
-        c.rotation.z = Math.sin(time * 0.9 + i) * 0.022;
+        c.rotation.z = c.userData.crooked + Math.sin(time * 0.9 + i) * 0.022;
         c.rotation.x = Math.sin(time * 0.7 + i * 2) * 0.016;
       });
       pendulum.rotation.z = Math.sin(time * Math.PI) * 0.12;

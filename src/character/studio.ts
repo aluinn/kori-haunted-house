@@ -4,7 +4,7 @@ import { WARDROBE } from '../config';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { loadCharacter, type Character, type Clip } from './character';
 import {
-  BUILDS, EYES, FACES, HAIR, HAIR_COLOURS, loadLook, MAKEUP, PIERCINGS, randomLook, saveLook, SEXES, SKINS, TATTOOS,
+  EYES, FACES, HAIR, HAIR_COLOURS, loadLook, MAKEUP, PIERCINGS, randomLook, saveLook, SEXES, SKINS, TATTOOS,
   BOTTOMS, TOPS, type Look,
 } from './look';
 
@@ -170,7 +170,6 @@ export function createStudio(canvas: HTMLCanvasElement, panel: HTMLElement, stat
     choose('Face', 'face', FACES);
     const eyes = section('Eye colour', 'chips');
     for (const [id, colour] of EYES) button(eyes, id, look.eyes === id, () => (look = { ...look, eyes: id }), colour);
-    choose('Build', 'build', BUILDS);
     choose('Hair', 'hair', HAIR);
     const dyes = section('Hair colour', 'chips');
     for (const colour of HAIR_COLOURS) button(dyes, colour, look.hairColour === colour, () => (look = { ...look, hairColour: colour }), colour);

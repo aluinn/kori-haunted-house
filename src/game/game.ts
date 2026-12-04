@@ -3,11 +3,12 @@ import * as THREE from 'three';
 import * as audio from '../audio';
 import { settings } from '../settings';
 import { buildCollision, cameraBlockers, HOUSE, roomAt, SPAWN } from '../world/layout';
-import { fall, grounded, JUMP_SPEED, move, rayFraction, type Jump, type Position } from '../world/physics';
+import { fall, grounded, JUMP_SPEED, move, rayFraction, RISING_GRAVITY, type Jump, type Position } from '../world/physics';
 import { createWorld } from '../world/scene';
 import { loadCharacter, type Character } from '../character/character';
 import { loadLook } from '../character/look';
 import { FOG_COLOUR } from '../world/weather';
+import { createAction, type Moment, type Stance } from './action';
 import { CINEMATIC_SECONDS, createCinematic, REVEAL_AT } from './cinematic';
 
 const WALK = 2;
@@ -15,17 +16,18 @@ const SPRINT = 5;
 // Ground speed at which each stride looks planted, so feet do not slide.
 const WALK_STRIDE = 1.5;
 const RUN_STRIDE = 5.2;
-const JUMP_ANIMATION = 2.1; // fits the push, tuck and drop into the time in the air
-const LANDING = 0.22; // seconds the knees take the weight
+const LANDING = 0.2; // seconds the knees take the weight
 const CAMERA_DISTANCE = 3.4;
+const AIM_DISTANCE = 2;
 const MAX_PIXEL_RATIO = 1.5; // sharp on Retina screens without halving the frame rate
-const LIGHT_POOL = 10; // a fixed number keeps the frame rate steady
+const LIGHT_POOL = 12; // a fixed number keeps the frame rate steady
 
 export interface Game {
   start(): Promise<void>; // new run: fly-through, then play from the gate in the saved look
   skipCinematic(): void;
   pause(): void;
   resume(): void;
+  retry(): Promise<void>; // back to the gate after dying, without the fly-through
   redress(): Promise<void>; // wear the saved look again without leaving the run
   stop(): void;
 }
@@ -34,11 +36,14 @@ export interface GameEvents {
   pauseRequested(): void;
   roomChanged(name: string): void;
   cinematicEnded(): void;
+  died(): void;
 }
 
 export async function createGame(canvas: HTMLCanvasElement, events: GameEvents): Promise<Game> {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   const world = await createWorld();
   const { scene, lights } = world;
   const collision = buildCollision();
@@ -72,13 +77,30 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
   const pool = Array.from({ length: LIGHT_POOL }, () => new THREE.PointLight(0xffffff, 0, 13, 1.6));
   const fill = new THREE.PointLight(0xc9b8ff, 1.2, 6, 1.6); // keeps the character readable
   scene.add(ambient, moonlight, fill, ...pool);
+  // The torch: the main light indoors. It stays in the scene when off, so nothing recompiles.
+  const torch = new THREE.SpotLight(0xfff3dc, 0, 22, 0.46, 0.42, 0.6) // gentle falloff: nothing burns out up close;
+  torch.castShadow = true;
+  torch.shadow.mapSize.set(1024, 1024);
+  torch.shadow.camera.near = 0.2;
+  torch.shadow.camera.far = 20;
+  torch.shadow.bias = -0.002;
+  torch.shadow.normalBias = 0.03;
+  scene.add(torch, torch.target);
+  let torchOn = true;
+  let nextNoise = 6;
 
   const outdoorFog = new THREE.Color(FOG_COLOUR);
   const indoorFog = new THREE.Color(0x0c0810);
   const outdoorSky = new THREE.Color(0x93a9cc);
-  const indoorSky = new THREE.Color(0xd6cbd6);
+  const indoorSky = new THREE.Color(0x7d88a8);
   const outdoorEarth = new THREE.Color(0x3a3028);
-  const indoorEarth = new THREE.Color(0x66565c);
+  const indoorEarth = new THREE.Color(0x2c2426);
+  let fallen = 0; // seconds since death
+  const action = await createAction(scene, collision, blockers, () => {
+    fallen = 1e-3;
+  });
+  let aimed = 0; // eased 0..1
+  let reach = CAMERA_DISTANCE;
   let flight: { at: number; play: (camera: THREE.PerspectiveCamera, t: number) => void } | null = null;
 
   let position: Position = { ...SPAWN };
@@ -92,9 +114,12 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
   let last = 0;
   let time = 0;
   const keys = new Set<string>();
-  let jump: Jump = { lift: 0, rise: 0 };
-  let landing = 0;
   let pace = 0; // current speed, eased
+  let jump: Jump = { lift: 0, rise: 0 };
+  let leaping = false; // jumped while running
+  let stretched = false;
+  let airtime = 0;
+  let landing = 0;
   let heading = { x: 0, z: -1 };
   let lean = 0;
 
@@ -116,11 +141,19 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     if (!running) return;
     if (e.code === 'Escape' && !flight) events.pauseRequested();
     keys.add(e.code);
+    if (!e.repeat && !flight && !action.dead) {
+      if (e.code === 'KeyF') torchOn = !torchOn;
+      else if (e.code === 'KeyE') action.interact();
+      else if (e.code === 'KeyR') action.reload();
+      else if (/^Digit[1-4]$/.test(e.code)) action.select(Number(e.code.slice(5)) - 1);
+    }
     // defaultPrevented: that press of Space was used to skip the opening flight.
-    if (e.code === 'Space' && !e.repeat && !e.defaultPrevented && !flight && grounded(jump)) {
+    if (e.code === 'Space' && !e.repeat && !e.defaultPrevented && !flight && !action.dead && grounded(jump)) {
       e.preventDefault();
       jump = { lift: 0, rise: JUMP_SPEED };
-      landing = 0;
+      leaping = pace > 2.8;
+      stretched = false;
+      airtime = landing = 0;
     }
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -131,14 +164,32 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     if (flight) endFlight();
     else events.pauseRequested();
   });
-  canvas.addEventListener('click', () => {
-    if (running && !document.pointerLockElement) lockMouse();
+  canvas.addEventListener('mousedown', (e) => {
+    if (!running) return;
+    // The first click only captures the mouse; after that clicks fight.
+    if (document.pointerLockElement !== canvas) lockMouse();
+    else if (!flight && !action.dead) {
+      if (e.button === 0) action.attackDown();
+      else if (e.button === 2) action.aim(true);
+    }
   });
+  window.addEventListener('mouseup', (e) => {
+    if (e.button === 0) action.attackUp();
+    else if (e.button === 2) action.aim(false);
+  });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  let scrolled = 0;
+  canvas.addEventListener('wheel', (e) => {
+    if (!running || flight || action.dead || performance.now() - scrolled < 220 || Math.abs(e.deltaY) < 4) return;
+    scrolled = performance.now();
+    action.cycle(e.deltaY > 0 ? 1 : -1);
+  }, { passive: true });
   window.addEventListener('mousemove', (e) => {
     // Without mouse capture, dragging still turns the camera.
     if (!running || flight || !(document.pointerLockElement === canvas || e.buttons & 1)) return;
-    yaw -= e.movementX * 0.0024;
-    pitch = THREE.MathUtils.clamp(pitch + e.movementY * 0.002, -0.7, 1.1);
+    const fine = 1 - aimed * 0.4; // steadier while aiming
+    yaw -= e.movementX * 0.0024 * fine;
+    pitch = THREE.MathUtils.clamp(pitch + e.movementY * 0.002 * fine, -0.7, 1.1);
   });
 
   /** Where the camera sits behind a player standing at `at`. */
@@ -148,7 +199,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     // Look from just above the right shoulder, so the character does not hide what is ahead.
     const shoulder = new THREE.Vector3(at.x + Math.cos(yaw) * 0.55, at.y + 2.05, at.z - Math.sin(yaw) * 0.55);
     const target = head.clone().lerp(shoulder, rayFraction(blockers, head, shoulder, 0.18));
-    const wanted = target.clone().addScaledVector(look, -CAMERA_DISTANCE);
+    const wanted = target.clone().addScaledVector(look, -reach);
     const fraction = rayFraction(blockers, target, wanted, 0.18);
     return { look, target, fraction, eye: target.clone().lerp(wanted, fraction) };
   }
@@ -175,7 +226,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       lamp.position.copy(source.position);
       lamp.color.setHex(source.color);
       const flicker = source.flicker && !settings.reduceFlashing
-        ? 1 + Math.sin(time * 11 + i * 7) * 0.07 + Math.sin(time * 23 + i) * 0.05
+        ? 1 + Math.sin(time * 11 + i * 7) * 0.16 + Math.sin(time * 23 + i) * 0.11 + Math.sin(time * 5.3 + i * 3) * 0.09
         : 1;
       lamp.intensity = source.intensity * flicker * THREE.MathUtils.clamp((30 - d) / 8, 0, 1);
     });
@@ -191,17 +242,74 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     fog.color.r += flash * 0.12;
     fog.color.g += flash * 0.14;
     fog.color.b += flash * 0.2;
-    fog.near = THREE.MathUtils.lerp(8, 9, indoors);
-    fog.far = THREE.MathUtils.lerp(62, 36, indoors);
+    fog.near = THREE.MathUtils.lerp(8, 4, indoors);
+    fog.far = THREE.MathUtils.lerp(62, 25, indoors);
     ambient.color.lerpColors(outdoorSky, indoorSky, indoors);
     ambient.groundColor.lerpColors(outdoorEarth, indoorEarth, indoors);
-    ambient.intensity = THREE.MathUtils.lerp(1.9, 2.5, indoors) + flash * 3.5;
+    ambient.intensity = THREE.MathUtils.lerp(1.9, 0.62, indoors) + flash * 3.5;
     moonlight.intensity = THREE.MathUtils.lerp(1.2, 0, indoors) + flash * 3;
+    fill.intensity = THREE.MathUtils.lerp(1.2, 0.45, indoors);
+  }
+
+  /** Now and then, indoors, the house makes itself heard. */
+  function houseNoises(dt: number) {
+    if (indoors < 0.8) return;
+    nextNoise -= dt;
+    if (nextNoise > 0) return;
+    nextNoise = 7 + Math.random() * 13;
+    const pick = Math.random();
+    if (pick < 0.3) audio.footstepsOverhead();
+    else if (pick < 0.55) audio.whisper();
+    else if (pick < 0.75 && world.slamDoor(position)) audio.doorSlam();
+    else audio.creak();
+  }
+
+  /** Chooses what the arms and body are doing on top of the legs. */
+  function pose(who: Character, stance: Stance) {
+    if (stance.swing) {
+      const clip = stance.swing === 'axe' ? 'swing' : 'attack';
+      who.hold('body', clip, who.length(clip) / (stance.swing === 'axe' ? 0.75 : 0.55), true);
+    } else if (!stance.swinging) {
+      if (stance.reloading) who.hold('body', 'reload', who.length('reload') / stance.reloadSeconds);
+      else if (stance.shot) who.hold('body', 'shoot', 2.4, true);
+      else if (stance.flinch) who.hold('body', 'hurt', 1.4, true);
+      else if (!stance.flinching && !stance.recoiling) who.hold('body', stance.gun ? 'aim' : null);
+    }
+    // The left hand keeps hold of the torch, and cups the gun when it is raised.
+    who.hold('left', stance.gun ? 'ready' : torchOn ? 'torch' : null);
+  }
+
+  /** The player falls; the camera drifts up and the dead keep standing over them. */
+  function lieDown(dt: number, moment: Moment, stance: Stance) {
+    if (fallen === 1e-3) {
+      character?.hold('body', null);
+      character?.hold('left', null);
+      character?.bend(0, 0);
+      character?.play('die', 1, true);
+      action.release();
+    }
+    const before = fallen;
+    fallen += dt;
+    character?.update(dt);
+    action.animate(dt, time);
+    action.hold(dt, moment, character!, stance, false, false);
+    torch.intensity = torchOn ? 10 : 0;
+    pitch += (0.75 - pitch) * Math.min(1, dt * 1.5);
+    const view = chase(position);
+    camera.position.copy(view.eye);
+    camera.lookAt(view.eye.clone().add(view.look));
+    character?.setOpacity(1);
+    world.update(dt, camera, position, indoors);
+    atmosphere(dt);
+    lightRooms();
+    if (before < 2.6 && fallen >= 2.6) events.died();
   }
 
   function update(dt: number) {
     time += dt;
     if (flight) {
+      torch.intensity = 0;
+      action.hideHeld();
       flight.at += dt / CINEMATIC_SECONDS;
       flight.play(camera, flight.at);
       player.visible = flight.at >= REVEAL_AT;
@@ -215,11 +323,18 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       return;
     }
     player.visible = true;
+    const moment: Moment = { position, yaw, pitch, facing, camera, indoors };
+    const stance = action.update(dt, moment);
+    pitch = THREE.MathUtils.clamp(pitch - stance.kick, -0.7, 1.1);
+    if (fallen) {
+      lieDown(dt, moment, stance);
+      return;
+    }
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const strafe = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     let wanted = 0;
     if (forward || strafe) {
-      wanted = keys.has('ShiftLeft') || keys.has('ShiftRight') ? SPRINT : WALK;
+      wanted = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && !stance.aiming ? SPRINT : WALK;
       const length = Math.hypot(forward, strafe);
       heading = {
         x: (-Math.sin(yaw) * forward + Math.cos(yaw) * strafe) / length,
@@ -237,25 +352,62 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       position = next;
       const turn = Math.atan2(-heading.x, -heading.z) - facing;
       turning = Math.atan2(Math.sin(turn), Math.cos(turn));
-      facing += turning * Math.min(1, dt * 10);
+      if (!stance.gun && !stance.swinging) facing += turning * Math.min(1, dt * 10);
     }
+    // Fighting, you face where you are looking and step backwards or sideways.
+    if (stance.gun || stance.swinging) {
+      const turn = yaw - facing;
+      facing += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 18);
+      turning = 0;
+    }
+    const backwards = (stance.gun || stance.swinging) && -Math.sin(yaw) * heading.x - Math.cos(yaw) * heading.z < -0.3 ? -1 : 1;
+    // Bank into turns at speed.
+    const bank = THREE.MathUtils.clamp(turning * 0.22, -0.16, 0.16) * Math.min(1, speed / SPRINT);
+    lean += (bank - lean) * Math.min(1, dt * 8);
     const airborne = !grounded(jump);
     jump = fall(jump, dt);
     if (airborne && grounded(jump)) landing = LANDING;
     landing = Math.max(0, landing - dt);
 
-    // Bank into turns at speed.
-    const bank = THREE.MathUtils.clamp(turning * 0.22, -0.16, 0.16) * Math.min(1, speed / SPRINT);
-    lean += (bank - lean) * Math.min(1, dt * 8);
-    player.position.set(position.x, position.y + jump.lift, position.z);
+    // A running jump stretches into one long stride; a standing one is a small hop.
+    let knees = 0;
+    let arms = 0;
+    if (!grounded(jump)) {
+      airtime += dt;
+      if (leaping) {
+        const left = character?.toStride() ?? 0;
+        stretched ||= left < 0.03;
+        character?.play('run', stretched ? 0.08 : THREE.MathUtils.clamp(left / Math.max(jump.rise / RISING_GRAVITY, 0.08), 0.35, 1.5));
+      } else {
+        character?.play('idle');
+        const arc = Math.sin(Math.min(1, airtime / 0.55) * Math.PI);
+        knees = 0.34 * arc;
+        arms = 0.55 * arc;
+      }
+    } else {
+      if (speed > 2.8) character?.play('run', (backwards * speed) / RUN_STRIDE);
+      else if (speed > 0.15) character?.play('walk', (backwards * speed) / WALK_STRIDE);
+      else character?.play('idle');
+      if (landing) knees = 0.3 * Math.sin((landing / LANDING) * Math.PI) * (speed > 2.8 ? 0.35 : 1);
+    }
+    if (character) pose(character, stance);
+    character?.bend(knees, arms, stance.gun ? THREE.MathUtils.clamp(-pitch, -0.6, 0.6) : 0);
+    // Bent knees on the ground lower the hips, so the feet stay planted.
+    const dip = grounded(jump) ? 0.88 * (1 - Math.cos(knees)) : 0;
+    player.position.set(position.x, position.y + jump.lift - dip, position.z);
     player.rotation.set(0, facing, lean, 'YXZ');
 
-    if (!grounded(jump)) character?.play('jump', JUMP_ANIMATION);
-    else if (landing && speed < 0.5) character?.play('land', 2.6);
-    else if (speed > 2.8) character?.play('run', speed / RUN_STRIDE);
-    else if (speed > 0.15) character?.play('walk', speed / WALK_STRIDE);
-    else character?.play('idle');
     character?.update(dt);
+    action.animate(dt, time);
+
+    // Aiming draws the camera in over the shoulder.
+    aimed += (Number(stance.aiming) - aimed) * Math.min(1, dt * 12);
+    reach = THREE.MathUtils.lerp(CAMERA_DISTANCE, AIM_DISTANCE, aimed);
+    const fov = 65 - aimed * 14;
+    if (Math.abs(camera.fov - fov) > 0.05) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
 
     // Camera sits behind the player and pulls in when something is in the way.
     // The camera follows only part of a jump, which reads better than bobbing with it.
@@ -263,8 +415,14 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     camera.position.copy(view.eye);
     camera.lookAt(view.eye.clone().add(view.look));
     // With a wall close behind, fade the character so you can still see past them.
-    character?.setOpacity(THREE.MathUtils.clamp((view.fraction * CAMERA_DISTANCE - 0.7) / 0.8, 0, 1));
+    const opacity = THREE.MathUtils.clamp((view.fraction * reach - 0.7) / 0.8, 0, 1);
+    character?.setOpacity(opacity);
     fill.position.copy(view.target).addScaledVector(view.look, -1.2);
+    // The beam starts at the torch in your hand and points where the camera looks.
+    if (character) torch.position.copy(action.hold(dt, { ...moment, position, facing }, character, stance, torchOn, opacity > 0.5));
+    torch.target.position.copy(view.eye).addScaledVector(view.look, 9);
+    torch.intensity = torchOn && !stance.blackout ? THREE.MathUtils.lerp(15, 28, indoors) : 0;
+    houseNoises(dt);
 
     if (world.update(dt, camera, position, indoors)) audio.creak();
     atmosphere(dt);
@@ -295,27 +453,43 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     running = false; // set first so releasing the mouse does not re-open the pause menu
     cancelAnimationFrame(raf);
     keys.clear();
+    action.release();
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
   resize();
 
-  const game: Game = {
-    async start() {
+  /** Everything back to the beginning of a run, standing outside the gate. */
+  async function begin() {
       await dress();
+      action.reset();
+      action.hideHeld();
+      fallen = aimed = 0;
+      reach = CAMERA_DISTANCE;
+      camera.fov = 65;
+      character!.stop();
+      character!.play('idle');
       position = { ...SPAWN };
       yaw = facing = 0;
       pitch = 0.05;
+      pace = lean = landing = 0;
       jump = { lift: 0, rise: 0 };
-      landing = pace = lean = 0;
+      character!.bend(0, 0);
       player.rotation.set(0, 0, 0);
       room = '';
       indoors = 0;
+      torchOn = true;
+      nextNoise = 6;
       character!.setOpacity(1);
       player.position.set(position.x, position.y, position.z);
       player.rotation.y = facing;
       world.reset();
       audio.startWeather();
+  }
+
+  const game: Game = {
+    async start() {
+      await begin();
       const view = chase(position);
       flight = { at: 0, play: createCinematic(view.eye, view.eye.clone().addScaledVector(view.look, 8)) };
       flight.play(camera, 0);
@@ -324,6 +498,13 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       run();
     },
     skipCinematic: endFlight,
+    async retry() {
+      halt();
+      await begin();
+      flight = null;
+      events.cinematicEnded();
+      run();
+    },
     async redress() {
       await dress();
       character!.setOpacity(1);
@@ -346,6 +527,22 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
         yaw = facing = lookYaw;
         pitch = lookPitch;
         indoors = z < 0 && z > HOUSE.z0 && Math.abs(x) < HOUSE.x1 ? 1 : 0;
+      },
+      fight: action.debug,
+      look(lookYaw: number, lookPitch: number) {
+        yaw = lookYaw;
+        pitch = lookPitch;
+      },
+      press(code: 'attack' | 'aim' | 'unaim' | 'release' | 'interact' | 'reload') {
+        if (code === 'attack') action.attackDown();
+        else if (code === 'release') action.attackUp();
+        else if (code === 'aim') action.aim(true);
+        else if (code === 'unaim') action.aim(false);
+        else if (code === 'interact') action.interact();
+        else action.reload();
+      },
+      ambush(kind: 'zombie', entrance: 'floor', x: number, y: number, z: number) {
+        action.debug.spawn(kind, entrance, { x, y, z }, { position, yaw, pitch, facing, camera, indoors });
       },
       state: () => ({ ...position, lift: jump.lift, pace, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, flying: !!flight }),
       seek(t: number) {

@@ -1,11 +1,165 @@
 // Loads a built character and dresses it according to a Look.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { WARDROBE } from '../config';
 import { SKINS, type Look } from './look';
 
 const BASE = `${import.meta.env.BASE_URL}models/characters/`;
-export type Clip = 'idle' | 'walk' | 'run' | 'jump' | 'land' | 'attack';
+export type Clip =
+  | 'idle' | 'walk' | 'run' | 'attack' | 'torch' | 'ready' | 'aim' | 'shoot' | 'reload' | 'swing' | 'hurt' | 'die'
+  | 'z_idle' | 'z_walk' | 'z_attack' | 'z_rise';
+/** Motions that play through once and hold their last pose. */
+const ONCE = new Set<Clip>(['shoot', 'reload', 'swing', 'hurt', 'die', 'z_attack', 'z_rise']);
+export type Part = 'legs' | 'body' | 'left'; // 'left' is the left arm, which carries the torch
+const PARTS: Part[] = ['legs', 'body', 'left'];
+
+function partOf(track: string): Part {
+  const bone = track.slice(0, track.lastIndexOf('.'));
+  if (/^(root|pelvis|thigh|calf|foot|ball)/i.test(bone)) return 'legs';
+  return /^(clavicle|upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)\w*_l$/i.test(bone) ? 'left' : 'body';
+}
+
+/** Plays motions on a skeleton, with the legs, body and left arm able to differ. */
+export interface Animator {
+  /** The motion for the whole figure, except any part overridden by hold(). */
+  play(clip: Clip, speed?: number, restart?: boolean): void;
+  /** Takes one part over with another motion, or hands it back with null. */
+  hold(part: Part, clip: Clip | null, speed?: number, restart?: boolean): void;
+  update(dt: number): void;
+  /** Seconds of the run motion until its next longest stride. */
+  toStride(): number;
+  /** Extra bending on top of whatever is playing (radians). */
+  bend(knees: number, arms: number, spine?: number): void;
+  length(clip: Clip): number;
+  stop(): void;
+}
+
+export function animate(root: THREE.Object3D, model: THREE.Object3D, clips: THREE.AnimationClip[]): Animator {
+  const mixer = new THREE.AnimationMixer(model);
+  const actions = new Map<string, THREE.AnimationAction>();
+  for (const clip of clips) {
+    for (const part of PARTS) {
+      const tracks = clip.tracks.filter((t) => partOf(t.name) === part);
+      const action = mixer.clipAction(new THREE.AnimationClip(`${clip.name}_${part}`, clip.duration, tracks));
+      if (ONCE.has(clip.name as Clip)) {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+      }
+      actions.set(`${clip.name} ${part}`, action);
+    }
+  }
+  const current: Partial<Record<Part, THREE.AnimationAction>> = {};
+  const base = { clip: 'idle' as Clip, speed: 1 };
+  const held: Partial<Record<Part, { clip: Clip; speed: number }>> = {};
+
+  function apply(part: Part, restart: boolean) {
+    const { clip, speed } = held[part] ?? base;
+    const next = actions.get(`${clip} ${part}`);
+    if (!next) return;
+    next.timeScale = speed;
+    const previous = current[part];
+    if (next === previous) {
+      if (restart) next.reset().play();
+      return;
+    }
+    next.reset().setEffectiveWeight(1);
+    next.play();
+    if (previous) next.crossFadeFrom(previous, 0.18, false);
+    current[part] = next;
+  }
+
+  // Find where in the run the legs are furthest apart: a jump while running holds that stride.
+  const run = actions.get('run legs');
+  const feet = ['foot_l', 'foot_r'].map((n) => model.getObjectByName(n)!);
+  const halfStride = run ? run.getClip().duration / 2 : 1;
+  let stride = 0;
+  if (run) {
+    run.play();
+    for (let t = 0, widest = 0; t < halfStride; t += halfStride / 24) {
+      mixer.setTime(t);
+      model.updateMatrixWorld(true);
+      const [a, b] = feet.map((f) => model.worldToLocal(f.getWorldPosition(new THREE.Vector3())));
+      if (Math.abs(a.z - b.z) > widest) {
+        widest = Math.abs(a.z - b.z);
+        stride = t;
+      }
+    }
+    mixer.stopAllAction();
+    mixer.setTime(0);
+  }
+
+  // Extra bending laid over the motion. The unbent pose is put back before the mixer next runs.
+  const limbs = [
+    ...['thigh', 'calf', 'foot', 'upperarm'].flatMap((n) => ['l', 'r'].map((side) => [n, `${n}_${side}`])),
+    ['spine', 'spine_02'],
+  ].map(([kind, name]) => ({ kind, bone: model.getObjectByName(name)!, saved: new THREE.Quaternion() }));
+  let bent = false;
+  let knees = 0;
+  let arms = 0;
+  let spine = 0;
+  function applyBend() {
+    const axis = new THREE.Vector3(1, 0, 0).applyQuaternion(root.getWorldQuaternion(new THREE.Quaternion()));
+    const turn = new THREE.Quaternion();
+    const parent = new THREE.Quaternion();
+    for (const limb of limbs) {
+      limb.saved.copy(limb.bone.quaternion);
+      const angle = limb.kind === 'thigh' ? knees : limb.kind === 'calf' ? -2 * knees : limb.kind === 'foot' ? knees
+        : limb.kind === 'spine' ? spine : arms;
+      if (!angle) continue;
+      limb.bone.parent!.getWorldQuaternion(parent);
+      turn.setFromAxisAngle(axis, angle);
+      limb.bone.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent));
+    }
+    bent = true;
+  }
+
+  return {
+    play(clip, speed = 1, restart = false) {
+      base.clip = clip;
+      base.speed = speed;
+      for (const part of PARTS) if (!held[part]) apply(part, restart);
+    },
+    hold(part, clip, speed = 1, restart = false) {
+      if (clip) held[part] = { clip, speed };
+      else delete held[part];
+      apply(part, restart);
+    },
+    update(dt) {
+      if (bent) for (const limb of limbs) limb.bone.quaternion.copy(limb.saved);
+      bent = false;
+      mixer.update(dt);
+      if (knees || arms || spine) applyBend();
+    },
+    toStride() {
+      if (!run || current.legs !== run) return halfStride / 2;
+      return (((stride - run.time) % halfStride) + halfStride) % halfStride;
+    },
+    bend(k, a, s = 0) {
+      knees = k;
+      arms = a;
+      spine = s;
+    },
+    length: (clip) => actions.get(`${clip} body`)?.getClip().duration ?? 1,
+    stop() {
+      mixer.stopAllAction();
+      for (const part of PARTS) {
+        delete current[part];
+        delete held[part];
+      }
+      knees = arms = spine = 0;
+    },
+  };
+}
+
+/** A rotting or unearthly version of a person: tints, blood, glowing eyes. */
+export interface Corruption {
+  skin: string; // washed over the living skin
+  cloth: string; // colour of the ragged clothes
+  eyes: number;
+  blood: number; // splashes
+  ghost?: boolean;
+}
 
 const images = new Map<string, Promise<HTMLImageElement>>();
 function image(url: string): Promise<HTMLImageElement> {
@@ -106,12 +260,15 @@ function inked(mask: HTMLImageElement, size: number, colour: string, strength: n
   return c;
 }
 
-export interface Character {
+export interface Character extends Animator {
   root: THREE.Group; // faces -z, feet at the origin
   headHeight: number; // of the head joint, for framing the camera
   apply(look: Look, bare?: boolean): Promise<void>;
-  play(clip: Clip, speed?: number): void;
-  update(dt: number): void;
+  corrupt(how: Corruption): void;
+  /** Another body sharing this one's look, with its own motion. */
+  spawn(): Animator & { root: THREE.Group };
+  /** A named joint, for putting things in hands. */
+  bone(name: string): THREE.Object3D;
   setOpacity(opacity: number): void;
   dispose(): void;
 }
@@ -207,9 +364,7 @@ export async function loadCharacter(sex: Look['sex']): Promise<Character> {
   // A mesh with several parts loads as a group, so match on the parent's name too.
   const named = (mesh: THREE.Object3D) => (mesh.name || mesh.parent?.name || '').replace(/_\d+$/, '');
 
-  const mixer = new THREE.AnimationMixer(model);
-  const actions = new Map(gltf.animations.map((clip) => [clip.name as Clip, mixer.clipAction(clip)]));
-  let current: THREE.AnimationAction | null = null;
+  const motion = animate(root, model, gltf.animations);
 
   let version = 0;
   async function apply(look: Look, bare = false) {
@@ -251,7 +406,6 @@ export async function loadCharacter(sex: Look['sex']): Promise<Character> {
     materials.lashes.color.set('#0a0708');
 
     const weights: Record<string, number> = {};
-    if (look.build !== 'average') weights[look.build] = 1;
     if (look.face !== 'natural') weights[look.face] = 1;
     for (const mesh of meshes) {
       const dictionary = mesh.morphTargetDictionary;
@@ -276,25 +430,98 @@ export async function loadCharacter(sex: Look['sex']): Promise<Character> {
   root.updateMatrixWorld(true);
   const headHeight = model.getObjectByName('head')?.getWorldPosition(new THREE.Vector3()).y ?? 1.55;
 
+  function corrupt(how: Corruption) {
+    let seed = how.blood * 71 + 13;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const splash = (g: CanvasRenderingContext2D, size: number, count: number) => {
+      for (let i = 0; i < count; i++) {
+        const x = random() * size;
+        const y = random() * size;
+        const r = size * (0.008 + random() ** 2 * 0.07);
+        const spot = g.createRadialGradient(x, y, 0, x, y, r);
+        const dried = random() < 0.65 ? '62,3,3' : '22,24,12';
+        spot.addColorStop(0, `rgba(${dried},0.95)`);
+        spot.addColorStop(0.6, `rgba(${dried},0.6)`);
+        spot.addColorStop(1, `rgba(${dried},0)`);
+        g.fillStyle = spot;
+        g.fillRect(x - r, y - r, r * 2, r * 2);
+      }
+    };
+
+    // Dead skin: the living colour is replaced, keeping its light and shade.
+    const g = skinCanvas.getContext('2d')!;
+    g.globalCompositeOperation = 'color';
+    g.fillStyle = how.skin;
+    g.fillRect(0, 0, 2048, 2048);
+    g.globalCompositeOperation = 'source-over';
+    splash(g, 2048, how.blood * 2);
+    skinTexture.needsUpdate = true;
+
+    const rags = canvas(512);
+    const r = rags.getContext('2d')!;
+    r.fillStyle = how.cloth;
+    r.fillRect(0, 0, 512, 512);
+    for (let i = 0; i < 9000; i++) {
+      r.fillStyle = random() < 0.5 ? 'rgba(0,0,0,0.3)' : 'rgba(255,240,210,0.09)';
+      r.fillRect(random() * 512, random() * 512, 2, 2 + random() * 6);
+    }
+    splash(r, 512, how.blood);
+    const cloth = texture(rags);
+    cloth.wrapS = cloth.wrapT = THREE.RepeatWrapping;
+    materials.top.map = materials.shoes.map = cloth;
+    materials.eyes.emissive.setHex(how.eyes);
+
+    // Two points of light for eyes, fixed to the head so they follow it.
+    root.updateMatrixWorld(true);
+    const head = model.getObjectByName('head')!;
+    const dot = canvas(64);
+    const d = dot.getContext('2d')!;
+    const shine = d.createRadialGradient(32, 32, 0, 32, 32, 32);
+    shine.addColorStop(0, '#ffffff');
+    shine.addColorStop(0.25, 'rgba(255,255,255,0.8)');
+    shine.addColorStop(1, 'rgba(255,255,255,0)');
+    d.fillStyle = shine;
+    d.fillRect(0, 0, 64, 64);
+    const glint = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(dot), color: how.eyes, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (const side of [-0.032, 0.032]) {
+      const eye = new THREE.Sprite(glint);
+      const at = head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(side, 0.068, -0.125));
+      eye.position.copy(head.worldToLocal(at));
+      eye.scale.setScalar(0.045);
+      head.add(eye);
+    }
+
+    for (const m of [...Object.values(materials), ...Object.values(wardrobe)]) {
+      m.needsUpdate = true;
+      if (!how.ghost) continue;
+      if (m !== materials.eyes) m.emissive.setHex(0x30587a);
+      m.emissiveMap = null;
+      m.transparent = true;
+      m.opacity = 0.45;
+      m.depthWrite = false;
+    }
+  }
+
   return {
     root,
     headHeight,
     apply,
-    play(clip, speed = 1) {
-      const next = actions.get(clip);
-      if (!next) return;
-      next.timeScale = speed;
-      if (next === current) return;
-      next.reset().setEffectiveWeight(1);
-      // Jumping and landing play through once; everything else loops.
-      const once = clip === 'jump' || clip === 'land';
-      next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
-      next.clampWhenFinished = once;
-      next.play();
-      if (current) next.crossFadeFrom(current, once ? 0.08 : 0.22, false);
-      current = next;
+    corrupt,
+    ...motion,
+    spawn() {
+      const body = new THREE.Group();
+      const copy = clone(model);
+      // Hair and outfits that are not worn are left out altogether.
+      const hidden: THREE.Object3D[] = [];
+      copy.traverse((o) => {
+        if (!o.visible) hidden.push(o);
+        else if ((o as THREE.Mesh).isMesh) o.frustumCulled = false;
+      });
+      for (const o of hidden) o.removeFromParent();
+      body.add(copy);
+      return { root: body, ...animate(body, copy, gltf.animations) };
     },
-    update: (dt) => mixer.update(dt),
+    bone: (name) => model.getObjectByName(name)!,
     setOpacity(opacity) {
       root.visible = opacity > 0.05;
       for (const material of [...Object.values(materials), ...Object.values(wardrobe)]) {
@@ -309,7 +536,7 @@ export async function loadCharacter(sex: Look['sex']): Promise<Character> {
       }
     },
     dispose() {
-      mixer.stopAllAction();
+      motion.stop();
       for (const mesh of meshes) mesh.geometry.dispose();
       for (const m of [...Object.values(materials), ...Object.values(wardrobe)]) {
         m.map?.dispose();

@@ -79,7 +79,7 @@ function pushOut(world: Collision, p: Position): void {
 }
 
 export const JUMP_SPEED = 4.5;
-const RISING_GRAVITY = 15;
+export const RISING_GRAVITY = 15;
 const FALLING_GRAVITY = 23; // coming down faster than going up feels less floaty
 
 /** A jump is a height above the floor, so walls, furniture and stairs behave as when walking. */
