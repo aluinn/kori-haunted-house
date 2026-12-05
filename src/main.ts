@@ -21,6 +21,7 @@ const gameUi = $('game-ui');
 const pauseScreen = $('pause');
 
 $<HTMLAnchorElement>('shop').href = SHOP_URL;
+$<HTMLAnchorElement>('win-shop').href = SHOP_URL;
 
 // Volume and flashing controls appear on two screens; keep them in step.
 const volumeInputs = document.querySelectorAll<HTMLInputElement>('[data-setting="volume"]');

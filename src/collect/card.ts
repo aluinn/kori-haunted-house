@@ -51,6 +51,7 @@ export function createCard() {
       turntable.add(copy);
       $('card-name').textContent = item.name;
       $<HTMLAnchorElement>('card-shop').href = item.url;
+      $('card-shop').hidden = !item.url;
       card.hidden = false;
       $('card-close').focus();
       angle = 0;

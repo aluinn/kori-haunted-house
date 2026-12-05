@@ -47,7 +47,7 @@ export const ITEMS: ClothingItem[] = [
   {
     id: 'sweats-black',
     name: 'Black Flared Sweatpants',
-    url: SHOP_URL, // TODO: add the exact product page
+    url: '', // no longer sold on the site, so no shop link
     photo: 'assets/sweatpants_black_flared.png',
     shape: 'trousers',
     wardrobe: 'kori-flared-sweatpants',
@@ -79,7 +79,7 @@ export const WARDROBE = [
   { id: 'kori-music-jeans', name: 'Music Denim', slot: 'bottom', url: 'https://koriclub.com/products/kori-music-jeans' },
   { id: 'fleece-drawstring-straight-leg-sweatpants', name: 'Kori Joggers', slot: 'bottom', url: 'https://koriclub.com/products/fleece-drawstring-straight-leg-sweatpants' },
   { id: 'grey-wash-sweatpants', name: 'Grey Wash Sweatpants', slot: 'bottom', url: SHOP_URL }, // TODO: add the exact product page
-  { id: 'kori-flared-sweatpants', name: 'Black Flared Sweatpants', slot: 'bottom', url: SHOP_URL }, // TODO: add the exact product page
+  { id: 'kori-flared-sweatpants', name: 'Black Flared Sweatpants', slot: 'bottom', url: '' }, // no longer sold: no shop link
 ] as const;
 
 /** 'easy' | 'normal' | 'hard' - takes effect once enemies arrive (stage 5). */

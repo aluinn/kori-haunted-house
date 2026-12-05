@@ -180,7 +180,7 @@ export function createStudio(canvas: HTMLCanvasElement, panel: HTMLElement, stat
     for (const [title, slot, options] of [['Top', 'top', TOPS], ['Bottom', 'bottom', BOTTOMS]] as const) {
       choose(title, slot, options);
       const product = WARDROBE.find((p) => p.id === look[slot]);
-      if (!product) continue;
+      if (!product?.url) continue;
       const shop = document.createElement('a');
       shop.className = 'shop-piece';
       shop.textContent = 'Shop this piece ↗';
