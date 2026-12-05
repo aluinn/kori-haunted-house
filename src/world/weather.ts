@@ -189,7 +189,7 @@ export function createWeather(): Weather {
       time += dt;
       wait -= dt;
       if (wait <= 0) {
-        wait = 9 + Math.random() * 14;
+        wait = 15 + Math.random() * 20;
         strike = 0;
         const near = Math.random();
         audio.rumble(0.3 + (1 - near) * 1.8, (0.45 + near * 0.55) * (1 - indoors * 0.45));

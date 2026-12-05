@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Kori Club · sound test</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body { background: #0c0a09; color: #e8dfc8; font: 17px Georgia, serif; max-width: 760px; margin: 30px auto; padding: 0 20px; }
+      button { font: inherit; background: #1b1614; color: inherit; border: 1px solid #6d6452; padding: 9px 14px; margin: 4px; cursor: pointer; }
+      button:active { background: #5c0a10; }
+      h2 { margin: 24px 0 6px; font-size: 15px; text-transform: uppercase; letter-spacing: 0.2em; color: #a89d82; }
+    </style>
+  </head>
+  <body>
+    <h1>Sound test</h1>
+    <p>Only on this computer: this page is not part of the live game. Press a button more than once to hear the different takes.</p>
+    <p><label>Volume <input type="range" id="volume" min="0" max="100" value="70" /></label></p>
+    <main></main>
+    <script type="module">
+      import * as audio from '/src/audio.ts';
+      import { settings } from '/src/settings.ts';
+      import { RECIPES } from '/src/sound/recipes.ts';
+      const main = document.querySelector('main');
+      const start = () => {
+        audio.unlockAudio();
+        settings.volume = document.getElementById('volume').value / 100;
+        audio.applyVolume();
+      };
+      const add = (row, title, onClick) => {
+        const b = document.createElement('button');
+        b.textContent = title;
+        b.onclick = () => { start(); onClick(b); };
+        row.append(b);
+      };
+      const section = (title) => {
+        const h = document.createElement('h2');
+        h.textContent = title;
+        const row = document.createElement('div');
+        main.append(h, row);
+        return row;
+      };
+      const rows = {};
+      for (const [name, recipe] of Object.entries(RECIPES)) {
+        add((rows[recipe.group] ??= section(recipe.group)), recipe.title, () => audio.play(name));
+      }
+      add(rows.Guns, 'Full reload: pistol', () => audio.reloadSound('pistol', 1.4));
+      add(rows.Guns, 'Full reload: shotgun', () => audio.reloadSound('shotgun', 2.1));
+      add(rows.Guns, 'SMG burst', () => { for (let i = 0; i < 8; i++) audio.play('smg', { delay: i * 0.095 }); });
+      const beds = section('Background (press again to stop)');
+      const hum = audio.createHum();
+      let humming = false;
+      add(beds, 'Near a Kori piece', () => hum.set((humming = !humming) ? 1 : 0));
+      add(beds, 'House drone', () => audio.startDrone());
+      let raining = false;
+      add(beds, 'Rain and wind', () => ((raining = !raining) ? audio.startWeather() : audio.stopWeather()));
+      document.getElementById('volume').oninput = start;
+    </script>
+  </body>
+</html>

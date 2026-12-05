@@ -145,7 +145,7 @@ export async function createHunt(scene: THREE.Scene, lights: LightSource[], soli
       if (keyInReach(player)) {
         state.hasKey = true;
         key.visible = false;
-        audio.pickupSound();
+        audio.keySound();
         return { used: true, message: 'A brass key · it opens the cage in the music room' };
       }
       if (cageInReach(player)) {
@@ -158,8 +158,7 @@ export async function createHunt(scene: THREE.Scene, lights: LightSource[], soli
           const at = list.indexOf(cageBox);
           if (at >= 0) list.splice(at, 1);
         }
-        audio.creak();
-        audio.crash();
+        audio.cage();
         return { used: true, message: 'The cage opens' };
       }
       return { used: false };

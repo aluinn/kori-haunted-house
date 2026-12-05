@@ -162,7 +162,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
     burst(at, enemy.kind === 'ghost' ? 'mist' : 'blood', 5, 0.12);
     if (result === 'killed') {
       kills += 1;
-      audio.groan(enemy.kind, 0, 1);
+      audio.deathCry(enemy.kind);
     }
   }
 
@@ -206,7 +206,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
     if (result === 'fired') fire(m);
     else if (result === 'empty') {
       audio.dryClick();
-      if (reload(arsenal)) audio.reloadSound(WEAPONS[arsenal.current!].reload);
+      if (reload(arsenal)) audio.reloadSound(arsenal.current as 'pistol' | 'shotgun' | 'smg', WEAPONS[arsenal.current!].reload);
     } else if (result === 'swung' || result === 'punched') {
       swingKind = result === 'swung' ? 'axe' : 'fist';
       swinging = result === 'swung' ? WEAPONS.axe.interval : PUNCH.interval;
@@ -260,8 +260,8 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
       }
     }
     beat -= dt;
-    if (nearest < 9 && beat <= 0) {
-      const close = 1 - nearest / 9;
+    if (nearest < 7 && beat <= 0) {
+      const close = 1 - nearest / 7;
       audio.heartbeat(0.35 + close * 0.65);
       beat = 1.15 - close * 0.7;
     }
@@ -269,7 +269,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
     if (speaker && voice <= 0) {
       const side = ((speaker.x - m.position.x) * Math.cos(m.yaw) - (speaker.z - m.position.z) * Math.sin(m.yaw)) / (nearest || 1);
       audio.groan(speaker.kind, THREE.MathUtils.clamp(side, -1, 1), THREE.MathUtils.clamp(1 - nearest / 14, 0.2, 1));
-      voice = 1.8 + Math.random() * 2.4;
+      voice = 3 + Math.random() * 3.5;
     }
   }
 
@@ -325,7 +325,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
       pain = settings.reduceFlashing ? 0.35 : 0.8;
     },
     reload() {
-      if (reload(arsenal)) audio.reloadSound(WEAPONS[arsenal.current!].reload);
+      if (reload(arsenal)) audio.reloadSound(arsenal.current as 'pistol' | 'shotgun' | 'smg', WEAPONS[arsenal.current!].reload);
     },
     select(slot: number) {
       if (WEAPON_IDS[slot] && select(arsenal, WEAPON_IDS[slot])) audio.pickupSound();

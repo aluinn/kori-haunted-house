@@ -1,5 +1,5 @@
 // The ~8 second intro, drawn on a single 2D canvas.
-//   0.0s  black + drone
+//   0.0s  black + drone + one eerie swell
 //   0.5s  lightning
 //   1.1s  logo scratches into view
 //   2.8s  blood drips from the letters (drips only - it never fills the screen)
@@ -135,7 +135,6 @@ export function playIntro(canvas: HTMLCanvasElement, logo: HTMLImageElement): { 
         d.fallY += d.speed * dt;
         if (d.fallY >= H) {
           d.state = 'gone'; // it leaves the bottom of the screen; nothing collects there
-          if (Math.random() < 0.5) audio.drip();
         }
       }
     }
@@ -177,10 +176,6 @@ export function playIntro(canvas: HTMLCanvasElement, logo: HTMLImageElement): { 
   const done = new Promise<void>((resolve) => (finish = resolve));
   let t = 0;
   let last: number | null = null;
-  const cues: [number, () => void][] = [
-    [T.flash, audio.thunder],
-    [T.wipe, audio.scratch],
-  ];
   let ended = false;
 
   function end() {
@@ -196,8 +191,6 @@ export function playIntro(canvas: HTMLCanvasElement, logo: HTMLImageElement): { 
     const dt = last === null ? 0 : Math.min(0.05, (now - last) / 1000);
     last = now;
     t += dt;
-    while (cues.length && t >= cues[0][0]) cues.shift()![1]();
-
     g.clearRect(0, 0, W, H);
     g.fillStyle = '#000';
     g.fillRect(0, 0, W, H);
@@ -219,6 +212,7 @@ export function playIntro(canvas: HTMLCanvasElement, logo: HTMLImageElement): { 
   layout();
   window.addEventListener('resize', layout);
   audio.startDrone();
+  audio.eerie();
   raf = requestAnimationFrame(frame);
 
   return {

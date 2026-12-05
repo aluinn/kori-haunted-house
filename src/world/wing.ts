@@ -299,7 +299,7 @@ export function createWing(
       played -= dt;
       if (played <= 0 && near(9.6, 0, -26.5, 6)) {
         audio.piano();
-        played = 9 + Math.random() * 8;
+        played = 18 + Math.random() * 12;
       }
       chains.forEach((c, i) => {
         c.rotation.z = Math.sin(time * 0.8 + i * 1.7) * 0.09;

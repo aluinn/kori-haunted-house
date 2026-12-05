@@ -114,7 +114,8 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
   let mapOpen = false;
   let bannerFor = 0;
   let shown = '';
-  let aimed = 0; // eased 0..1
+  let aimed = 0;
+  let stride = 0; // eased 0..1
   let reach = CAMERA_DISTANCE;
   let flight: { at: number; play: (camera: THREE.PerspectiveCamera, t: number) => void } | null = null;
 
@@ -276,11 +277,13 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     if (indoors < 0.8) return;
     nextNoise -= dt;
     if (nextNoise > 0) return;
-    nextNoise = 7 + Math.random() * 13;
+    nextNoise = 12 + Math.random() * 18;
     const pick = Math.random();
-    if (pick < 0.3) audio.footstepsOverhead();
-    else if (pick < 0.55) audio.whisper();
-    else if (pick < 0.75 && world.slamDoor(position)) audio.doorSlam();
+    if (pick < 0.22) audio.footstepsOverhead();
+    else if (pick < 0.42) audio.whisper();
+    else if (pick < 0.58 && world.slamDoor(position)) audio.doorSlam();
+    else if (pick < 0.68) audio.scream();
+    else if (pick < 0.78) audio.scratching();
     else audio.creak();
   }
 
@@ -439,7 +442,19 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     lean += (bank - lean) * Math.min(1, dt * 8);
     const airborne = !grounded(jump);
     jump = fall(jump, dt);
-    if (airborne && grounded(jump)) landing = LANDING;
+    const surface = indoors < 0.5 ? 'Gravel' : position.y < -1 ? 'Stone' : 'Wood';
+    if (airborne && grounded(jump)) {
+      landing = LANDING;
+      audio.footstep(surface, 1.2);
+    }
+    // One footfall per stride's length of ground covered.
+    if (grounded(jump) && speed > 0.15) {
+      stride += (speed * dt) / (speed > 2.8 ? 1.5 : 0.75);
+      if (stride >= 1) {
+        stride %= 1;
+        audio.footstep(surface, speed > 2.8 ? 0.8 : 0.5);
+      }
+    } else stride = 0.8;
     landing = Math.max(0, landing - dt);
 
     // A running jump stretches into one long stride; a standing one is a small hop.

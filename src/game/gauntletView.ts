@@ -224,7 +224,7 @@ export function createGauntlet(scene: THREE.Scene, m: Materials, lights: LightSo
         step.message = `You made it · ${run.time!.toFixed(1)} seconds`;
         finished = 6;
         step.finished = true;
-        audio.pickupSound();
+        audio.checkpoint();
         for (let i = 0; i < CRUSHERS.length; i++) block(i, false);
         crushers.forEach((g) => (g.position.y = FLOOR + CRUSHER.raised));
         spikes.forEach((g) => (g.position.y = FLOOR - 0.65));
