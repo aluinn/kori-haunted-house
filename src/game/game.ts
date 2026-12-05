@@ -535,7 +535,8 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     last = now;
     update(dt);
     renderer.render(scene, camera);
-    raf = requestAnimationFrame(frame);
+    // A pop-up opened during this frame has paused the game: do not carry on behind it.
+    if (running) raf = requestAnimationFrame(frame);
   }
 
   function run() {

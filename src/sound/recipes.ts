@@ -65,6 +65,45 @@ function casing(sr: number, rand: Rand): Float32Array {
   return out;
 }
 
+/** A catch or sear snapping: very short and dry, with no ring to speak of. */
+function tick(sr: number, rand: Rand, pitch: number): Float32Array {
+  const out = blank(sr, 0.04);
+  mix(out, puff(sr, rand, 0.012, 'high', 1800, 0.7, 0.0001, 0.0012), sr, 0, 1.4);
+  mix(out, puff(sr, rand, 0.03, 'band', pitch * (0.92 + rand() * 0.16), 3, 0.0002, 0.0045), sr, 0, 1.6);
+  return out;
+}
+
+/** The weight behind a part stopping: dull, not a chime. */
+function knock(sr: number, rand: Rand, pitch: number): Float32Array {
+  const out = blank(sr, 0.08);
+  mix(out, puff(sr, rand, 0.07, 'band', pitch, 1.6, 0.0004, 0.011), sr, 0, 2.2);
+  return mix(out, puff(sr, rand, 0.07, 'low', pitch, 0.9, 0.0008, 0.016), sr, 0, 1.2);
+}
+
+/** Steel sliding on steel: a gritty hiss. */
+function scrape(sr: number, rand: Rand, seconds: number, from: number, to: number): Float32Array {
+  const out = filter(noise(len(sr, seconds), rand), sr, 'band', [[0, from], [seconds, to]], 2.2);
+  let grain = 1;
+  for (let i = 0; i < out.length; i++) {
+    if (i % len(sr, 0.0025) === 0) grain = 0.25 + rand() * 0.75;
+    out[i] *= grain;
+  }
+  return shape(out, sr, [[0, 0], [seconds * 0.2, 1], [seconds * 0.85, 0.8], [seconds, 0]]);
+}
+
+/** Brass cartridges clicking against each other. */
+function rounds(sr: number, rand: Rand, count: number, over: number): Float32Array {
+  const out = blank(sr, over + 0.07);
+  for (let i = 0; i < count; i++) {
+    const t = ((i + rand() * 0.8) / count) * over;
+    const pitch = 3400 + rand() * 2200;
+    const loud = 0.4 + rand() * 0.6;
+    mix(out, modes(sr, 0.05, [[pitch, 0.006, 0.5], [pitch * 1.52, 0.004, 0.35]], rand), sr, t, loud);
+    mix(out, puff(sr, rand, 0.012, 'high', 2500, 0.8, 0.0001, 0.0014), sr, t, loud * 0.8);
+  }
+  return out;
+}
+
 /** Wood being hit hard. */
 function woodHit(sr: number, rand: Rand, pitch: number, weight: number): Float32Array {
   const out = blank(sr, 0.9);
@@ -240,28 +279,44 @@ export const RECIPES = {
     mix(out, clack(sr, r, 2600, 0.6), sr);
     return mix(out, clack(sr, r, 1700, 0.4), sr, 0.07, 0.35);
   } },
-  magOut: { ...gun, title: 'Magazine out', takes: 2, level: 0.45, echo: 0.1, render(sr, r) {
-    const out = blank(sr, 0.35);
-    mix(out, clack(sr, r, 2100), sr, 0, 0.8);
-    mix(out, slide(sr, r, 0.16, 1300, 800), sr, 0.05, 0.7);
-    return mix(out, clack(sr, r, 800, 1.2), sr, 0.2, 0.5);
+  magOut: { ...gun, title: 'Magazine out', takes: 2, level: 0.5, echo: 0.06, render(sr, r) {
+    // Release catch, the magazine hissing out of the grip, loose rounds shifting inside.
+    const out = blank(sr, 0.42);
+    mix(out, tick(sr, r, 3200), sr, 0, 0.8);
+    mix(out, scrape(sr, r, 0.11, 2600, 1500), sr, 0.035, 0.55);
+    mix(out, knock(sr, r, 420), sr, 0.14, 0.5);
+    return mix(out, rounds(sr, r, 6, 0.16), sr, 0.16, 0.6);
   } },
-  magIn: { ...gun, title: 'Magazine in', takes: 2, level: 0.55, echo: 0.1, render(sr, r) {
-    const out = blank(sr, 0.35);
-    mix(out, slide(sr, r, 0.12, 900, 1500), sr, 0, 0.6);
-    mix(out, clack(sr, r, 950, 2), sr, 0.12);
-    return mix(out, clack(sr, r, 2400), sr, 0.15, 0.5);
+  magIn: { ...gun, title: 'Magazine in', takes: 2, level: 0.6, echo: 0.06, render(sr, r) {
+    // A full magazine rattles, scrapes home, then is slapped until it catches.
+    const out = blank(sr, 0.45);
+    mix(out, rounds(sr, r, 7, 0.13), sr, 0, 0.55);
+    mix(out, scrape(sr, r, 0.08, 1500, 2800), sr, 0.12, 0.5);
+    mix(out, knock(sr, r, 260), sr, 0.21, 1.2);
+    mix(out, tick(sr, r, 2300), sr, 0.212, 1);
+    return mix(out, tick(sr, r, 3600), sr, 0.245, 0.5);
   } },
-  rack: { ...gun, title: 'Slide racked', takes: 2, level: 0.55, echo: 0.12, render(sr, r) {
-    const out = blank(sr, 0.4);
-    mix(out, slide(sr, r, 0.09, 1800, 2400), sr, 0, 0.7);
-    mix(out, clack(sr, r, 1600, 1.3), sr, 0.09, 0.8);
-    return mix(out, clack(sr, r, 2000, 1.5), sr, 0.2);
+  rack: { ...gun, title: 'Slide racked', takes: 2, level: 0.6, echo: 0.08, render(sr, r) {
+    // "shk" back, stop, then "CHAK" as the spring throws it forward and a round chambers.
+    const out = blank(sr, 0.42);
+    mix(out, tick(sr, r, 2800), sr, 0, 0.5);
+    mix(out, scrape(sr, r, 0.075, 1800, 3400), sr, 0.008, 0.8);
+    mix(out, knock(sr, r, 520), sr, 0.085, 0.7);
+    mix(out, tick(sr, r, 2100), sr, 0.087, 0.7);
+    mix(out, scrape(sr, r, 0.035, 3600, 2200), sr, 0.17, 0.7);
+    mix(out, knock(sr, r, 340), sr, 0.205, 1.2);
+    mix(out, tick(sr, r, 2500), sr, 0.206, 1.2);
+    return mix(out, rounds(sr, r, 2, 0.03), sr, 0.215, 0.35);
   } },
-  shell: { ...gun, title: 'Shotgun shell loaded', takes: 3, level: 0.5, echo: 0.12, render(sr, r) {
-    const out = blank(sr, 0.25);
-    mix(out, slide(sr, r, 0.07, 700, 1100), sr, 0, 0.6);
-    return mix(out, clack(sr, r, 850, 1.8), sr, 0.07, 0.8);
+  shell: { ...gun, title: 'Shotgun shell loaded', takes: 3, level: 0.55, echo: 0.08, render(sr, r) {
+    // Shells knocking in the hand, one pushed past the spring until the catch snaps behind it.
+    const out = blank(sr, 0.32);
+    mix(out, rounds(sr, r, 2, 0.035), sr, 0, 0.4);
+    mix(out, knock(sr, r, 600), sr, 0.045, 0.6); // hollow plastic hull
+    mix(out, scrape(sr, r, 0.06, 900, 1500), sr, 0.055, 0.45);
+    mix(out, knock(sr, r, 300), sr, 0.12, 0.9);
+    mix(out, tick(sr, r, 2700), sr, 0.123, 1);
+    return mix(out, rounds(sr, r, 1, 0.01), sr, 0.15, 0.3);
   } },
   // ---------------------------------------------------------------- fighting
   swish: { ...fight, title: 'Swinging', takes: 3, level: 0.5, echo: 0.1, render(sr, r) {

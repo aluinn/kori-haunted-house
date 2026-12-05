@@ -164,7 +164,6 @@ function backpack(shop: Shop, steel: THREE.Material, logo: HTMLImageElement) {
   shop.add(shop.picture(patch), new THREE.PlaneGeometry(0.17, 0.10625), [0, 0.135, 0.137]);
   const patches: [THREE.CanvasTexture, number, number, number, number][] = [
     [badge('skull', '#eae6da', '#0c0c0e'), -0.072, -0.085, 0.062, 0.12],
-    [badge('words', '#f2e9d8', '#8e1218', 'STAY WEIRD'), 0.052, -0.11, 0.07, -0.1],
     [badge('star', '#d8d4c8', '#1a1a1e'), 0.004, -0.062, 0.044, 0.3],
   ];
   for (const [map, x, y, size, tilt] of patches) shop.add(shop.picture(map), new THREE.PlaneGeometry(size, size), [x, y, 0.1556], [0, 0, tilt]);

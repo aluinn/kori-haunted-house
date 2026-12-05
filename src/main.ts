@@ -22,6 +22,16 @@ const pauseScreen = $('pause');
 
 $<HTMLAnchorElement>('shop').href = SHOP_URL;
 $<HTMLAnchorElement>('win-shop').href = SHOP_URL;
+// Some browsers (in-app ones especially) refuse to open a new tab: then go there in this one.
+for (const id of ['win-shop', 'win-use']) {
+  $<HTMLAnchorElement>(id).addEventListener('click', (e) => {
+    e.preventDefault();
+    const { href } = e.currentTarget as HTMLAnchorElement;
+    const tab = window.open(href, '_blank');
+    if (tab) tab.opener = null;
+    else location.assign(href);
+  });
+}
 
 // Volume and flashing controls appear on two screens; keep them in step.
 const volumeInputs = document.querySelectorAll<HTMLInputElement>('[data-setting="volume"]');
