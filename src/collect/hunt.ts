@@ -199,5 +199,21 @@ export async function createHunt(scene: THREE.Scene, lights: LightSource[], soli
     grant() {
       state.found = ITEMS.map((item) => item.id);
     },
+    /** Developer tests only: everything done except the piece at the end of the death run. */
+    skipToLast(last: string) {
+      reset();
+      for (const piece of pieces) {
+        if (piece.item.id === last) continue;
+        state.found.push(piece.item.id);
+        piece.sprung = true;
+        piece.thing.remove();
+      }
+      state.entered = state.hasKey = state.cageOpen = true;
+      key.visible = cage.root.visible = false;
+      for (const list of [solids, blockers]) {
+        const at = list.indexOf(cageBox);
+        if (at >= 0) list.splice(at, 1);
+      }
+    },
   };
 }

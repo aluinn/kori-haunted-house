@@ -242,7 +242,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
       const roll = Math.random();
       const kind: Kind = ambushes === 0 || roll < 0.65 ? 'zombie' : roll < 0.84 ? 'ghost' : 'vampire';
       const entrances = KINDS[kind].entrances;
-      const at = ambushPoint(world, m.position, m.yaw);
+      const at = ambushPoint(world, m.position, m.yaw, Math.random, horde.enemies);
       if (at) arrive(kind, entrances[Math.floor(Math.random() * entrances.length)], at, m);
       else quiet = 2;
     }
@@ -284,7 +284,7 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
     surprise(m: Moment) {
       const cast: [Kind, Entrance][] = [['zombie', 'floor'], ['ghost', 'wall'], ['vampire', 'ceiling']];
       for (const [kind, entrance] of cast.slice(0, arsenal.current ? 3 : 1)) {
-        const at = ambushPoint(world, m.position, m.yaw);
+        const at = ambushPoint(world, m.position, m.yaw, Math.random, horde.enemies);
         if (at) arrive(kind, entrance, at, m);
       }
       quiet = 12;
@@ -386,8 +386,10 @@ export async function createAction(scene: THREE.Scene, world: Collision, blocker
           if (e.state === 'chasing' && Math.hypot(e.x - m.position.x, e.y - m.position.y, e.z - m.position.z) > 24) damageEnemy(e, e.health);
         }
         // The dead keep out of the death run: it is dangerous enough.
-        if (inside(m.position)) for (const e of horde.enemies) damageEnemy(e, e.health);
-        else director(dt, m);
+        if (inside(m.position)) {
+          for (const e of horde.enemies) damageEnemy(e, e.health);
+          quiet = Math.max(quiet, 6); // a breather when you come back out
+        } else director(dt, m);
         atmosphere(dt, m);
       }
 

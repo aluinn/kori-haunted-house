@@ -23,6 +23,7 @@ export interface Lamp {
 export interface Decay {
   group: THREE.Group;
   update(dt: number, time: number, camera: THREE.Camera, viewer: Position, indoors: number): void;
+  setDetail(motes: number, mist: number): void;
 }
 
 const UP = LEVELS.upper;
@@ -293,7 +294,7 @@ export async function createDecay(
   });
 
   // ---------------------------------------------------------------- dust in the air and mist on the floor
-  const MOTES = 420;
+  const MOTES = 700; // the most any graphics level draws
   const BOX = 7;
   const seeds = Array.from({ length: MOTES }, () => [random() * BOX, random() * 3, random() * BOX, random() * 6]);
   const motePositions = new Float32Array(MOTES * 3);
@@ -306,8 +307,9 @@ export async function createDecay(
   group.add(motes);
 
   const mistMap = softDot('120,130,150');
-  const mist = Array.from({ length: 110 }, (_, i) => {
-    const level = i < 42 ? DOWN : i < 80 ? 0 : UP;
+  const mist = Array.from({ length: 143 }, (_, i) => {
+    // The first 110 are the standard mist; the rest are Ultra's, spread over all three floors.
+    const level = i >= 110 ? [DOWN, 0, UP][i % 3] : i < 42 ? DOWN : i < 80 ? 0 : UP;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
       map: mistMap, transparent: true, depthWrite: false, opacity: level === DOWN ? 0.13 : 0.065,
     }));
@@ -315,13 +317,21 @@ export async function createDecay(
     sprite.position.set(x, level + 0.28, z);
     sprite.scale.set(between(2, 3.6), between(0.5, 0.8), 1);
     group.add(sprite);
-    return { sprite, x, z, phase: random() * 6 };
+    return { sprite, x, z, phase: random() * 6, level, opacity: sprite.material.opacity };
   });
 
   const wrap = (value: number, size: number) => ((value % size) + size) % size;
 
   return {
     group,
+    setDetail(count, share) {
+      moteGeometry.setDrawRange(0, count);
+      mist.forEach(({ sprite, opacity }, i) => {
+        // Thinned evenly across floors; the ones left are thicker so the dark hides as much.
+        sprite.visible = share >= 1 ? i < 110 * share : i < 110 && (i * share) % 1 < share;
+        sprite.material.opacity = opacity / Math.min(1, share) ** 0.9;
+      });
+    },
     update(dt, time, camera, viewer, indoors) {
       for (const b of bulbs) {
         b.next -= dt;

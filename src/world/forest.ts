@@ -8,20 +8,28 @@ import type { Materials } from './materials';
 export interface Forest {
   group: THREE.Group;
   update(time: number): void;
+  /** `density` 1 is the standard woods; trees further off than `distance` are not drawn. */
+  setDetail(density: number, distance: number): void;
+  readonly water: THREE.MeshStandardMaterial;
+  readonly sky: THREE.Texture; // what the puddles reflect unless they reflect the scene
 }
 
 const wind = { value: 0 };
+const limit = { value: 1000 }; // how far off the woods are still drawn
+const MOST = 1.35; // the thickest the woods get, as a share of the standard
 
 function swaying(material: THREE.MeshLambertMaterial): THREE.MeshLambertMaterial {
   material.onBeforeCompile = (shader) => {
     shader.uniforms.windTime = wind;
-    shader.vertexShader = `uniform float windTime;\n${shader.vertexShader}`.replace(
+    shader.uniforms.treeLimit = limit;
+    shader.vertexShader = `uniform float windTime;\nuniform float treeLimit;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
        vec4 root = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
        float gust = sin(windTime * 1.3 + root.x * 0.21 + root.z * 0.17) + 0.5 * sin(windTime * 2.9 + root.x);
        transformed.x += gust * 0.022 * position.y * position.y;
-       transformed.z += gust * 0.009 * position.y * position.y;`,
+       transformed.z += gust * 0.009 * position.y * position.y;
+       if (distance(root.xz, cameraPosition.xz) > treeLimit) transformed = vec3(0.0);`,
     );
   };
   return material;
@@ -36,7 +44,12 @@ function crossed(index: number): THREE.BufferGeometry {
   return plane;
 }
 
-interface Spot { x: number; z: number; height: number; turn: number }
+interface Spot { x: number; z: number; height: number; turn: number; extra?: boolean; fixed?: boolean }
+
+/** The same scattered order every time, so thinning the woods thins them evenly. */
+const shuffle = (s: Spot) => Math.abs(Math.sin(s.x * 12.9898 + s.z * 78.233) * 43758.5453) % 1;
+/** Trees you can walk into come first and are never removed; the extra ones of Ultra come last. */
+const order = (a: Spot, b: Spot) => Number(!!b.fixed) - Number(!!a.fixed) || Number(!!a.extra) - Number(!!b.extra) || shuffle(a) - shuffle(b);
 
 export async function createForest(m: Materials): Promise<Forest> {
   const group = new THREE.Group();
@@ -53,8 +66,8 @@ export async function createForest(m: Materials): Promise<Forest> {
   let seed = 97;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const spots: Spot[][] = kinds.map(() => []);
-  const plant = (kind: number, x: number, z: number, height: number) =>
-    spots[kind].push({ x, z, height, turn: random() * Math.PI * 2 });
+  const plant = (kind: number, x: number, z: number, height: number, fixed = false) =>
+    spots[kind].push({ x, z, height, turn: random() * Math.PI * 2, fixed });
   const pickKind = () => (random() < 0.8 ? Math.floor(random() * 3) : 3 + Math.floor(random() * 2));
 
   // Dense woods all round the grounds, leaving the muddy track clear.
@@ -69,20 +82,43 @@ export async function createForest(m: Materials): Promise<Forest> {
     }
   }
   for (const p of PROPS) {
-    if (p.kind === 'tree') plant(Math.floor(random() * 3), p.x, p.z, p.h * (0.85 + random() * 0.4));
+    if (p.kind === 'tree') plant(Math.floor(random() * 3), p.x, p.z, p.h * (0.85 + random() * 0.4), true);
   }
 
+  // More woods for Ultra, planted with their own numbers so the rest stay where they were.
+  let more = 1234;
+  const chance = () => (more = (more * 16807) % 2147483647) / 2147483647;
+  const standard = spots.flat().length;
+  for (let planted = 0; planted < standard * (MOST - 1); ) {
+    const x = (chance() - 0.5) * 132;
+    const z = -62 + chance() * 154;
+    if (x > YARD.x0 - 1.5 && x < YARD.x1 + 1.5 && z > YARD.z0 - 1.5 && z < YARD.z1 + 1.5) continue;
+    if (z > YARD.z1 - 2 && Math.abs(x - Math.sin(z * 0.09) * 1.4) < 4.2) continue;
+    spots[Math.floor(chance() * 3)].push({ x, z, height: 8 + chance() * 7, turn: chance() * 6, extra: true });
+    planted++;
+  }
+
+  // Everything that can be thinned out: [mesh, how many at the standard level, how many must stay]
+  const thinned: { mesh: THREE.InstancedMesh; standard: number; fixed: number; list: Spot[]; width: number }[] = [];
   const dummy = new THREE.Object3D();
-  function instance(geometry: THREE.BufferGeometry, material: THREE.Material, list: Spot[], width = 1) {
-    const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+  /** `spread` widens each plant, to fill the gaps left when there are fewer of them. */
+  function place(mesh: THREE.InstancedMesh, list: Spot[], width: number, spread: number) {
     list.forEach((s, i) => {
+      const wide = s.height * width * (s.fixed ? 1 : spread);
       dummy.position.set(s.x, 0, s.z);
       dummy.rotation.set(0, s.turn, 0);
-      dummy.scale.set(s.height * width, s.height, s.height * width);
+      dummy.scale.set(wide, s.height, wide);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
     });
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  function instance(geometry: THREE.BufferGeometry, material: THREE.Material, list: Spot[], width = 1) {
+    list.sort(order);
+    const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+    place(mesh, list, width, 1);
     mesh.computeBoundingSphere();
+    thinned.push({ mesh, list, width, standard: list.filter((s) => !s.extra).length, fixed: list.filter((s) => s.fixed).length });
     group.add(mesh);
   }
   spots.forEach((list, kind) => {
@@ -98,7 +134,7 @@ export async function createForest(m: Materials): Promise<Forest> {
 
   // Undergrowth: small firs hugging the ground.
   const bushes: Spot[][] = [[], [], []];
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 900 * MOST; i++) {
     const x = (random() - 0.5) * 90;
     const z = -38 + random() * 118;
     const inHouse = x > HOUSE.x0 - 4 && x < HOUSE.x1 + 4 && z > HOUSE.z0 - 4 && z < HOUSE.z1 + 2;
@@ -107,7 +143,7 @@ export async function createForest(m: Materials): Promise<Forest> {
     // Only along the fences inside the grounds.
     const byFence = Math.min(x - YARD.x0, YARD.x1 - x, z - YARD.z0, YARD.z1 - z) < 3 || Math.abs(z - GATE.z) < 1.2;
     if (inHouse || onPath || (inYard && !byFence)) continue;
-    bushes[i % 3].push({ x, z, height: 0.45 + random() * 1.1, turn: random() * 6 });
+    bushes[i % 3].push({ x, z, height: 0.45 + random() * 1.1, turn: random() * 6, extra: i >= 900 });
   }
   bushes.forEach((list, i) => instance(crossed(i), materials[2][i], list, 1.7));
 
@@ -183,6 +219,7 @@ export async function createForest(m: Materials): Promise<Forest> {
     opacity: 0.85, alphaMap: new THREE.CanvasTexture(edge), depthWrite: false,
   });
   const blobs: THREE.BufferGeometry[] = [];
+  seed = 4021;
   const puddle = (x: number, z: number, rx: number, rz: number) => {
     const g = new THREE.PlaneGeometry(2.6, 2.6).rotateZ(random() * 6);
     blobs.push(g.rotateX(-Math.PI / 2).scale(rx, 1, rz).translate(x, 0.011 + random() * 0.002, z));
@@ -198,5 +235,18 @@ export async function createForest(m: Materials): Promise<Forest> {
   }
   group.add(new THREE.Mesh(mergeGeometries(blobs), water));
 
-  return { group, update: (time) => (wind.value = time) };
+  return {
+    group,
+    water,
+    sky: env,
+    update: (time) => (wind.value = time),
+    setDetail(density, distance) {
+      limit.value = distance;
+      for (const { mesh, list, width, standard, fixed } of thinned) {
+        // Thinner woods get broader trees, so they hide as much sky and the night is no brighter.
+        place(mesh, list, width, Math.max(1, density ** -0.8));
+        mesh.count = Math.min(list.length, Math.max(fixed, Math.round(standard * density)));
+      }
+    },
+  };
 }

@@ -13,6 +13,7 @@ import type { Box, Position, Ramp } from './physics';
 import { arch, extrude, rod, soft, turned } from './shapes';
 import { createWeather, type Weather } from './weather';
 import { createWing } from './wing';
+import type { Graphics } from '../graphics';
 
 export interface LightSource {
   position: THREE.Vector3;
@@ -30,6 +31,9 @@ export interface World {
   update(dt: number, camera: THREE.Camera, viewer: Position, indoors: number): boolean; // true when a door creaks
   /** Slams an open inner door far from the viewer; false if none is open. */
   slamDoor(viewer: Position): boolean;
+  setGraphics(g: Graphics): void;
+  /** Pictures the grounds from by the gate, for puddles that reflect the real scene. */
+  reflect(renderer: THREE.WebGLRenderer, hide: THREE.Object3D): void;
   /** Closes the doors again for a new run. */
   reset(): void;
 }
@@ -664,8 +668,40 @@ export async function createWorld(): Promise<World> {
   const dummy = new THREE.Object3D();
   let time = 0;
 
+  const water = forest.water;
+  let wantsScene = false; // puddles should reflect the scene, and it has not been pictured yet
+  let mirror: THREE.WebGLCubeRenderTarget | null = null;
+  function reflecting(map: THREE.Texture | null) {
+    if (water.envMap === map) return;
+    water.envMap = map;
+    water.roughness = map ? 0.03 : 0.5;
+    water.needsUpdate = true;
+  }
+
   return {
     materials: m,
+    setGraphics(g) {
+      forest.setDetail(g.foliage, g.treeDistance);
+      weather.setDetail(g.rain, g.splashes, g.mist);
+      decay.setDetail(g.motes, g.mist);
+      if (g.reflections === 'off') reflecting(null);
+      else if (g.reflections === 'sky') reflecting(forest.sky);
+      else reflecting(mirror?.texture ?? forest.sky);
+      wantsScene = g.reflections === 'scene' && !mirror;
+    },
+    reflect(renderer, hide) {
+      if (!wantsScene) return;
+      wantsScene = false;
+      mirror = new THREE.WebGLCubeRenderTarget(256);
+      const eye = new THREE.CubeCamera(0.1, 200, mirror);
+      eye.position.set(0, 0.5, 9);
+      const shown = hide.visible;
+      hide.visible = false;
+      reflecting(null);
+      eye.update(renderer, scene);
+      hide.visible = shown;
+      reflecting(mirror.texture);
+    },
     scene,
     lights,
     weather,

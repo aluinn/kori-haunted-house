@@ -5,7 +5,8 @@ import { SHOP_URL } from './config';
 import type { Studio } from './character/studio';
 import type { Game } from './game/game';
 import { loadImage, playIntro } from './intro/intro';
-import { saveSettings, settings } from './settings';
+import { QUALITIES, type Quality } from './graphics';
+import { quality, saveSettings, settings } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -99,7 +100,7 @@ skipButton.addEventListener('click', () => skipIntro?.());
 window.addEventListener('keydown', (e) => {
   const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
   if (!step) return;
-  const list = !$('win').hidden ? $('win') : !$('dead').hidden ? $('dead') : !pauseScreen.hidden ? pauseScreen : !menu.hidden && !$('menu-buttons').hidden ? $('menu-buttons') : null;
+  const list = !$('graphics').hidden ? $('graphics') : !$('win').hidden ? $('win') : !$('dead').hidden ? $('dead') : !pauseScreen.hidden ? pauseScreen : !menu.hidden && !$('menu-buttons').hidden ? $('menu-buttons') : null;
   if (!list) return;
   const items = [...list.querySelectorAll<HTMLElement>('.big')].filter((item) => item.getClientRects().length);
   const at = items.indexOf(document.activeElement as HTMLElement);
@@ -144,6 +145,16 @@ $('win-quit').addEventListener('click', () => {
 if (import.meta.env.DEV) {
   const asked = new URLSearchParams(location.search);
   if (asked.has('win')) showWin(asked.get('code') ?? REWARD.code);
+  // ?deathrun: "Click to begin" goes straight to the mouth of the death run.
+  if (asked.has('deathrun')) {
+    enter.addEventListener('click', (e) => {
+      e.stopImmediatePropagation();
+      audio.unlockAudio();
+      $('gate').hidden = true;
+      menu.hidden = false;
+      void startGame().then(() => (window as unknown as { __game: { deathRun(): void } }).__game.deathRun());
+    }, { capture: true });
+  }
 }
 
 // The 3D code is fetched in the background so the entry screen appears quickly.
@@ -155,7 +166,63 @@ $('card-close').addEventListener('click', () => {
   void game?.then((g) => g.resume());
 });
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('card').hidden) $('card-close').click();
+  if (e.key === 'Escape' && !$('card').hidden) {
+    e.stopImmediatePropagation(); // or the game, resuming, would take the same press as "pause"
+    $('card-close').click();
+  }
+});
+
+// ---------- graphics ----------
+const NOTES: Record<Quality, string> = {
+  low: 'For basic laptops',
+  medium: 'A balance of looks and speed',
+  high: 'For most gaming laptops and Macs',
+  ultra: 'The best the game can look · needs a strong computer',
+};
+const graphicsScreen = $('graphics');
+const showFps = $<HTMLInputElement>('show-fps');
+let graphicsFrom: HTMLElement = menu; // the screen to go back to
+
+function markQuality() {
+  const chosen = quality();
+  for (const button of graphicsScreen.querySelectorAll<HTMLElement>('[data-quality]')) {
+    button.setAttribute('aria-checked', String(button.dataset.quality === chosen));
+  }
+  $('quality-note').textContent = NOTES[chosen] + (settings.quality ? '' : ' · chosen for this device');
+  showFps.checked = settings.showFps;
+}
+
+function applyGraphics() {
+  saveSettings();
+  markQuality();
+  void game?.then((g) => g.applyGraphics()); // straight away, with the run left where it is
+}
+
+function showGraphics(open: boolean) {
+  if (open) graphicsFrom = pauseScreen.hidden ? menu : pauseScreen;
+  graphicsScreen.hidden = !open;
+  graphicsScreen.classList.toggle('over-game', graphicsFrom === pauseScreen);
+  graphicsFrom.hidden = open;
+  if (open) {
+    markQuality();
+    graphicsScreen.querySelector<HTMLElement>('[aria-checked="true"]')!.focus();
+  } else graphicsFrom.querySelector<HTMLElement>('[data-graphics]')!.focus();
+}
+
+for (const button of document.querySelectorAll('[data-graphics]')) button.addEventListener('click', () => showGraphics(true));
+for (const q of QUALITIES) {
+  graphicsScreen.querySelector(`[data-quality="${q}"]`)!.addEventListener('click', () => {
+    settings.quality = q;
+    applyGraphics();
+  });
+}
+showFps.addEventListener('change', () => {
+  settings.showFps = showFps.checked;
+  applyGraphics();
+});
+$('graphics-back').addEventListener('click', () => showGraphics(false));
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !graphicsScreen.hidden) showGraphics(false);
 });
 
 function showPause(show: boolean) {

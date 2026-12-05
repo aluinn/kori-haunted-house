@@ -28,6 +28,7 @@
         <button id="start" class="big">Start</button>
         <button id="customise" class="big">Customise</button>
         <button id="show-controls" class="big">Controls</button>
+        <button class="big" data-graphics>Graphics</button>
         <a id="shop" class="big" target="_blank" rel="noopener noreferrer">Shop</a>
       </nav>
 
@@ -97,6 +98,7 @@
       <canvas id="minimap" aria-label="Radar map"></canvas>
       <canvas id="fullmap" aria-label="Full map. Press M to close" hidden></canvas>
       <div id="hurt"></div>
+      <p id="fps" hidden></p>
       <div id="crosshair" hidden></div>
       <p id="run-clock"></p>
       <p id="prompt" role="status"></p>
@@ -104,6 +106,20 @@
       <div id="weapon"><span id="weapon-name">Unarmed</span><span id="weapon-ammo"></span></div>
       <p id="hint">WASD move · Shift sprint · Space jump · E pick up · Click attack · Q aim · R reload · 1–4 weapons · F torch · M map · Esc pause</p>
     </div>
+    <section id="graphics" class="screen" hidden aria-label="Graphics settings">
+      <div class="panel">
+        <h1>Graphics</h1>
+        <div id="quality" role="radiogroup" aria-label="Quality">
+          <button class="big" role="radio" data-quality="low">Low</button>
+          <button class="big" role="radio" data-quality="medium">Medium</button>
+          <button class="big" role="radio" data-quality="high">High</button>
+          <button class="big" role="radio" data-quality="ultra">Ultra</button>
+        </div>
+        <p id="quality-note" role="status"></p>
+        <label class="row">FPS counter <input type="checkbox" id="show-fps" /></label>
+        <button id="graphics-back" class="big">Back</button>
+      </div>
+    </section>
     <section id="card" class="screen" hidden>
       <div class="panel">
         <p class="card-kicker">Unlocked in your wardrobe</p>
@@ -141,6 +157,7 @@
         <h1>Paused</h1>
         <button id="resume" class="big">Resume</button>
         <button id="change-look" class="big">Character</button>
+        <button class="big" data-graphics>Graphics</button>
         <button id="quit" class="big">Quit to menu</button>
         <label class="row">Volume <input type="range" data-setting="volume" min="0" max="100" /></label>
         <label class="row">Reduce flashing <input type="checkbox" data-setting="reduce" /></label>

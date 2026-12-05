@@ -5,8 +5,8 @@ import { settings } from '../settings';
 import { HOUSE, LEVELS, FLOOR_HEIGHT } from './layout';
 
 const EAVES = LEVELS.upper + FLOOR_HEIGHT;
-const RAIN_DROPS = 7000;
-const SPLASHES = 700;
+const RAIN_DROPS = 11000; // the most any graphics level draws
+const SPLASHES = 1100;
 const BOX = 36; // rain is drawn in a box of this size around the camera
 
 export const FOG_COLOUR = 0x111a24;
@@ -15,6 +15,7 @@ export interface Weather {
   group: THREE.Group;
   flash: number; // 0..1, current lightning brightness
   update(dt: number, camera: THREE.Camera, indoors: number): void;
+  setDetail(rain: number, splashes: number, mist: number): void;
 }
 
 // True when a point is under the roof, so rain stops there.
@@ -163,7 +164,8 @@ export function createWeather(): Weather {
   // Banks of low fog that drift across the grounds.
   const next = random(29);
   const dot = softDot();
-  const banks = Array.from({ length: 34 }, () => {
+  const BANKS = 34;
+  const banks = Array.from({ length: Math.round(BANKS * 1.3) }, () => {
     const sprite = new THREE.Sprite(
       new THREE.SpriteMaterial({ map: dot, color: 0x5b6b80, transparent: true, opacity: 0.13, depthWrite: false }),
     );
@@ -185,6 +187,15 @@ export function createWeather(): Weather {
   const weather: Weather = {
     group,
     flash: 0,
+    setDetail(drop, splash, mist) {
+      drops.lines.geometry.setDrawRange(0, drop * 2);
+      rings.points.geometry.setDrawRange(0, splash);
+      banks.forEach(({ sprite }, i) => {
+        sprite.visible = i < Math.round(BANKS * mist);
+        // Fewer banks are thicker, so the night hides just as much.
+        sprite.material.opacity = 0.13 / Math.min(1, mist) ** 0.9;
+      });
+    },
     update(dt, camera, indoors) {
       time += dt;
       wait -= dt;

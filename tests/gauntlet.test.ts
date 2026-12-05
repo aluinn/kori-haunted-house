@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BLADES, caught, CHECKPOINT, CRUSHERS, FINISH, FLOOR, newRun, PITS, respawn, SPIKES, START_LINE, stepRun,
+  BLADES, caught, CHECKPOINT, crusherBlocks, CRUSHERS, FINISH, FLOOR, logComing, LOGS, logsAt, newRun, PITS, respawn, SPIKES, START_LINE, stepRun,
 } from '../src/game/gauntlet.ts';
+import { ITEMS } from '../src/config.ts';
 import { fall, grounded, JUMP_SPEED, type Jump } from '../src/world/physics.ts';
 
 const at = (z: number, x = -8) => ({ x, y: FLOOR, z });
@@ -61,4 +62,27 @@ test('being caught returns you to the last checkpoint, and the finish records yo
   stepRun(run, at(-28), 0, 0, STEP); // back out into the catacombs
   assert.equal(run.time, null);
   assert.equal(run.done, false);
+});
+
+test('once the run is beaten no crusher can ever wall off the way back', () => {
+  for (let i = 0; i < CRUSHERS.length; i++) {
+    let blockedWhileRunning = false;
+    for (let t = 0; t < 6; t += 0.05) {
+      blockedWhileRunning ||= crusherBlocks(i, t, FINISH, false);
+      assert.equal(crusherBlocks(i, t, FINISH, true), false);
+    }
+    assert.ok(blockedWhileRunning, 'it is still a wall while the run is on');
+  }
+});
+
+test('the prize cannot be picked up without crossing the finish line', () => {
+  const prize = ITEMS.find((item) => item.id === 'sweats-grey')!.hide;
+  assert.ok(Math.abs(FINISH - prize.z) > 1.7, 'pick-up reach stops short of the line');
+});
+
+test('every log is seen coming before it can roll', () => {
+  for (let t = 0.7; t < 12; t += 0.01) {
+    const fresh = logsAt(t + 0.01).includes(LOGS.from) || logsAt(t + 0.01)[0] < logsAt(t)[0];
+    if (fresh) assert.ok(logComing(t)! > 0.9, `log at ${t} appeared without warning`);
+  }
 });

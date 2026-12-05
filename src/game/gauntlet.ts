@@ -7,7 +7,8 @@ const MIDDLE = (GAUNTLET.x0 + GAUNTLET.x1) / 2;
 
 export const START_LINE = -31.5;
 export const CHECKPOINT = -54.4;
-export const FINISH = -74.5;
+// Near enough to the prize that you cannot pick it up without having crossed the line first.
+export const FINISH = -74.2;
 
 export const BLADES = [-35, -38.5, -42].map((z, i) => ({ z, phase: i * 2.1 }));
 export const BLADE = { pivot: 3.4, length: 2.7, swing: 0.86, speed: 2.1, radius: 0.5 };
@@ -49,12 +50,23 @@ export const crusherBox = (i: number): Box => ({
   z0: CRUSHERS[i].z - CRUSHER.depth / 2, z1: CRUSHERS[i].z + CRUSHER.depth / 2,
 });
 
+/** Is this crusher a wall right now? Never once the run is beaten, and not while you are under it. */
+export const crusherBlocks = (i: number, t: number, playerZ: number, done: boolean): boolean =>
+  !done && crusherBottom(i, t) < 1.6 && Math.abs(playerZ - CRUSHERS[i].z) >= CRUSHER.depth / 2;
+
 /** The logs rolling at this moment, as positions along the tunnel. */
 export function logsAt(t: number): number[] {
   const travel = (LOGS.from - LOGS.to) / -LOGS.speed;
   const out: number[] = [];
   for (let age = wrap(t, LOGS.every); age < travel; age += LOGS.every) out.push(LOGS.from + age * LOGS.speed);
   return out;
+}
+
+/** The next log lowering into place before it rolls: 0 just appeared to 1 about to go, or null. */
+export const LOG_WARNING = 0.65;
+export function logComing(t: number): number | null {
+  const wait = LOGS.every - wrap(t, LOGS.every);
+  return wait < LOG_WARNING ? 1 - wait / LOG_WARNING : null;
 }
 
 export type Death = 'blade' | 'pit' | 'spikes' | 'crusher' | 'log';

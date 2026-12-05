@@ -1,7 +1,9 @@
 // The playable part: input, movement, third-person camera, lighting and the render loop.
 import * as THREE from 'three';
 import * as audio from '../audio';
-import { settings } from '../settings';
+import { quality, settings } from '../settings';
+import { PRESETS, type Graphics, type Quality } from '../graphics';
+import { createPipeline } from './render';
 import { createHunt } from '../collect/hunt';
 import { ITEMS, type ClothingItem } from '../config';
 import { buildCollision, cameraBlockers, HOUSE, roomAt, SPAWN } from '../world/layout';
@@ -10,6 +12,7 @@ import { createWorld } from '../world/scene';
 import { loadCharacter, type Character } from '../character/character';
 import { loadLook } from '../character/look';
 import { FOG_COLOUR } from '../world/weather';
+import { inside as inTunnel } from './gauntlet';
 import { createGauntlet } from './gauntletView';
 import { createHazards } from './hazards';
 import { createMinimap } from './minimap';
@@ -24,8 +27,9 @@ const RUN_STRIDE = 5.2;
 const LANDING = 0.2; // seconds the knees take the weight
 const CAMERA_DISTANCE = 3.4;
 const AIM_DISTANCE = 1.8;
-const MAX_PIXEL_RATIO = 1.5; // sharp on Retina screens without halving the frame rate
-const LIGHT_POOL = 12; // a fixed number keeps the frame rate steady
+const FULL_VIEW = 400;
+const TUNNEL_VIEW = 32; // just past where the indoor fog is solid (25)
+const MOST_LIGHTS = Math.max(...Object.values(PRESETS).map((p) => p.lights)); // each level uses a fixed number, which keeps the frame rate steady
 
 export interface Game {
   start(): Promise<void>; // new run: fly-through, then play from the gate in the saved look
@@ -34,6 +38,7 @@ export interface Game {
   resume(): void;
   retry(): Promise<void>; // back to the gate after dying, without the fly-through
   redress(): Promise<void>; // wear the saved look again without leaving the run
+  applyGraphics(): void; // take up the graphics level now chosen, mid-run if need be
   stop(): void;
 }
 
@@ -47,15 +52,18 @@ export interface GameEvents {
 }
 
 export async function createGame(canvas: HTMLCanvasElement, events: GameEvents): Promise<Game> {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, MAX_PIXEL_RATIO));
+  // Antialiasing is done by the pipeline, so that it can be changed without starting again.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  renderer.info.autoReset = false;
+  const pipeline = createPipeline(renderer);
+  let graphics: Graphics = PRESETS[quality()];
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const world = await createWorld();
   const { scene, lights } = world;
   const collision = buildCollision();
   const blockers = cameraBlockers();
-  const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 400);
+  const camera = new THREE.PerspectiveCamera(65, 1, 0.1, FULL_VIEW);
   const player = new THREE.Group();
   scene.add(player);
   let character: Character | null = null;
@@ -74,6 +82,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     }
     await character!.apply(look);
     character!.play('idle');
+    sharpen();
   }
 
   const fog = new THREE.Fog(FOG_COLOUR, 8, 62);
@@ -81,13 +90,12 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
   const ambient = new THREE.HemisphereLight(0x93a9cc, 0x3a3028, 1.9);
   const moonlight = new THREE.DirectionalLight(0xaebfe0, 1.2);
   moonlight.position.set(-6, 10, 8);
-  const pool = Array.from({ length: LIGHT_POOL }, () => new THREE.PointLight(0xffffff, 0, 13, 1.6));
+  const pool = Array.from({ length: MOST_LIGHTS }, () => new THREE.PointLight(0xffffff, 0, 13, 1.6));
   const fill = new THREE.PointLight(0xc9b8ff, 1.2, 6, 1.6); // keeps the character readable
   scene.add(ambient, moonlight, fill, ...pool);
   // The torch: the main light indoors. It stays in the scene when off, so nothing recompiles.
   const torch = new THREE.SpotLight(0xfff3dc, 0, 22, 0.46, 0.42, 0.6) // gentle falloff: nothing burns out up close;
   torch.castShadow = true;
-  torch.shadow.mapSize.set(1024, 1024);
   torch.shadow.camera.near = 0.2;
   torch.shadow.camera.far = 20;
   torch.shadow.bias = -0.002;
@@ -139,13 +147,62 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
   let heading = { x: 0, z: -1 };
   let lean = 0;
 
+  /** Keeps floors and walls as sharp at a slant as the graphics level asks. */
+  function sharpen() {
+    const anisotropy = Math.min(graphics.filtering, renderer.capabilities.getMaxAnisotropy());
+    scene.traverse((o) => {
+      for (const material of [(o as THREE.Mesh).material ?? []].flat()) {
+        for (const value of Object.values(material)) {
+          const map = value as THREE.Texture | null;
+          if (!map?.isTexture || map.isRenderTargetTexture || map.anisotropy === anisotropy || !map.image) continue;
+          map.anisotropy = anisotropy;
+          map.needsUpdate = true;
+        }
+      }
+    });
+  }
+
+  let painted = 0;
+  function paint() {
+    renderer.info.reset();
+    // On the lower levels the torch's shadows are redrawn less often.
+    renderer.shadowMap.autoUpdate = graphics.shadowEvery === 1;
+    if (!running || ++painted % graphics.shadowEvery === 0) renderer.shadowMap.needsUpdate = true;
+    world.reflect(renderer, player);
+    pipeline.render(scene, camera, graphics);
+  }
+
   function resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, graphics.pixelRatio) * graphics.scale);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    if (!running) renderer.render(scene, camera);
+    if (!running) paint();
+  }
+
+  function applyGraphics(next: Graphics = PRESETS[quality()]) {
+    graphics = next;
+    pool.forEach((lamp, i) => (lamp.visible = i < graphics.lights));
+    if (torch.shadow.mapSize.x !== graphics.shadows) {
+      torch.shadow.mapSize.set(graphics.shadows, graphics.shadows);
+      torch.shadow.map?.dispose();
+      torch.shadow.map = null;
+    }
+    world.setGraphics(graphics);
+    sharpen();
+    lightRooms(); // so lamps just switched on are lit even while paused
+    resize(); // also redraws straight away if the game is paused
+  }
+
+  /** How far the camera draws. */
+  function draw(far: number) {
+    // Whatever is no longer drawn is filled in with the colour of the fog that hid it.
+    scene.background = far < FULL_VIEW ? fog.color : null;
+    if (camera.far === far) return;
+    camera.far = far;
+    camera.updateProjectionMatrix();
   }
 
   function lockMouse() {
@@ -238,6 +295,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     const distance = (p: THREE.Vector3) => Math.hypot(p.x - centre.x, (p.y - centre.y - lift) * 4, p.z - centre.z);
     const nearest = lights.map((source) => ({ source, d: distance(source.position) })).sort((a, b) => a.d - b.d);
     pool.forEach((lamp, i) => {
+      if (!lamp.visible) return;
       const entry = nearest[i];
       lamp.intensity = 0;
       if (!entry) return;
@@ -503,6 +561,8 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     camera.position.copy(view.eye);
     camera.lookAt(view.eye.clone().add(view.look));
     gauntlet.clearView(position, view.eye.z);
+    // Deep in the tunnel the fog hides everything far off, so do not spend time drawing the house.
+    draw(inTunnel(position) && position.z < -42 ? TUNNEL_VIEW : FULL_VIEW);
     // With a wall close behind, fade the character so you can still see past them.
     const opacity = THREE.MathUtils.clamp((view.fraction * reach - 0.7) / 0.8, 0, 1);
     character?.setOpacity(opacity);
@@ -530,11 +590,24 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     if (name !== room) events.roomChanged((room = name));
   }
 
+  let counted = 0;
+  let since = 0;
+  function countFrames(now: number) {
+    const meter = $('fps');
+    meter.hidden = !settings.showFps;
+    counted++;
+    if (now - since < 500) return;
+    meter.textContent = `${Math.round((counted * 1000) / (now - since))} fps`;
+    since = now;
+    counted = 0;
+  }
+
   function frame(now: number) {
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); // a first frame can be stamped before the start
     last = now;
     update(dt);
-    renderer.render(scene, camera);
+    paint();
+    countFrames(now);
     // A pop-up opened during this frame has paused the game: do not carry on behind it.
     if (running) raf = requestAnimationFrame(frame);
   }
@@ -543,7 +616,8 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     if (running) return;
     running = true;
     keys.clear();
-    last = performance.now();
+    last = since = performance.now();
+    counted = 0;
     raf = requestAnimationFrame(frame);
     lockMouse();
   }
@@ -558,7 +632,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     if (document.pointerLockElement) document.exitPointerLock();
   }
 
-  resize();
+  applyGraphics();
 
   /** Everything back to the beginning of a run, standing outside the gate. */
   async function begin() {
@@ -575,6 +649,7 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
       fallen = aimed = 0;
       reach = CAMERA_DISTANCE;
       camera.fov = 65;
+      draw(FULL_VIEW);
       character!.stop();
       character!.play('idle');
       position = { ...SPAWN };
@@ -619,6 +694,10 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
     },
     pause: halt,
     resume: run,
+    applyGraphics() {
+      applyGraphics();
+      $('fps').hidden = !settings.showFps;
+    },
     stop() {
       halt();
       flight = null;
@@ -628,7 +707,33 @@ export async function createGame(canvas: HTMLCanvasElement, events: GameEvents):
 
   // Test hook, only present while developing.
   if (import.meta.env.DEV) {
+    // Local-only shortcut (K, or open the page with ?deathrun): not part of the live build.
+    const deathRun = () => {
+      endFlight();
+      hunt.skipToLast('sweats-grey');
+      gauntlet.reset();
+      action.reset();
+      action.debug.give('pistol');
+      position = { x: -8, y: -3.6, z: -28 };
+      yaw = facing = 0;
+      pitch = 0.2;
+      pace = 0;
+      jump = { lift: 0, rise: 0 };
+      indoors = 1;
+    };
+    window.addEventListener('keydown', (e) => {
+      if (running && e.code === 'KeyK') deathRun();
+    });
     (window as unknown as Record<string, unknown>).__game = {
+      deathRun,
+      run: () => gauntlet.peek(),
+      /** Freeze the picture and redraw it with some graphics settings changed, to compare them. */
+      freeze: halt,
+      resume: run,
+      draw(level: Quality, change: Partial<Graphics> = {}) {
+        settings.quality = level;
+        applyGraphics({ ...PRESETS[level], ...change });
+      },
       teleport(x: number, y: number, z: number, lookYaw = 0, lookPitch = 0.12) {
         endFlight();
         position = { x, y, z };

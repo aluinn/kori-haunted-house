@@ -63,6 +63,13 @@ export function createCollectible(scene: THREE.Scene, garment: THREE.Group, at: 
     silence() {
       hum.set(0);
     },
+    /** Gone without the pick-up playing (developer shortcut only). */
+    remove() {
+      taken = true;
+      root.visible = false;
+      lamp.intensity = 0;
+      hum.set(0);
+    },
     reset() {
       taken = false;
       taking = 0;

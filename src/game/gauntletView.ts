@@ -2,13 +2,13 @@
 import * as THREE from 'three';
 import * as audio from '../audio';
 import { Builder } from '../world/builder';
-import { GAUNTLET, LEVELS } from '../world/layout';
+import { GAUNTLET, LEVELS, SPAWN } from '../world/layout';
 import type { Materials } from '../world/materials';
 import type { Box, Position } from '../world/physics';
 import type { LightSource } from '../world/scene';
 import { rod, soft } from '../world/shapes';
 import {
-  BLADE, BLADES, bladeAt, CHECKPOINT, crusherBottom, CRUSHER, crusherBox, CRUSHERS, FINISH, FLOOR, inside, LOGS, logsAt,
+  BLADE, BLADES, bladeAt, CHECKPOINT, crusherBlocks, crusherBottom, CRUSHER, crusherBox, CRUSHERS, FINISH, FLOOR, inside, logComing, LOGS, logsAt,
   newRun, PITS, respawn, spikeHeight, SPIKES, START_LINE, stepRun, type Death,
 } from './gauntlet';
 
@@ -143,12 +143,25 @@ export function createGauntlet(scene: THREE.Scene, m: Materials, lights: LightSo
     }
   }));
 
+  // Iron grates that come up over the pits once the run is beaten, so the way back is solid.
+  const grates = PITS.map(({ near, far }) => {
+    const g = moving((p) => {
+      const length = near - far + 0.2;
+      for (let x = -WIDTH / 2 + 0.15; x < WIDTH / 2; x += 0.32) p.add(iron, soft(0.09, 0.05, length, x, -0.04, 0, 0.008));
+      for (const z of [-length / 2 + 0.1, 0, length / 2 - 0.1]) p.add(rust, soft(WIDTH - 0.1, 0.05, 0.1, 0, -0.06, z, 0.008));
+    });
+    g.position.set(MIDDLE, FLOOR, (near + far) / 2);
+    g.visible = false;
+    return g;
+  });
+
   const clock = document.getElementById('run-clock')!;
   let run = newRun();
   let t = 0;
   let grace = 0;
   let finished = 0;
   let welcomed = false;
+  let rest = 0; // 0 traps working, 1 all put away after a finished run
   const down = [false, false];
   const blocking: (Box | null)[] = [null, null];
 
@@ -161,27 +174,42 @@ export function createGauntlet(scene: THREE.Scene, m: Materials, lights: LightSo
     }
   }
 
-  function pose(player: Position) {
+  function pose(player: Position, dt: number) {
+    // Beating the run shuts everything down: blades haul up into the roof, crushers lift,
+    // spikes sink, logs stop and grates close the pits. Nothing is left in the way back.
+    rest = run.done ? Math.min(1, rest + dt * 1.2) : 0;
     blades.forEach((g, i) => {
       const at = bladeAt(i, t);
-      g.rotation.z = Math.atan2(at.x - MIDDLE, BLADE.pivot - at.y);
+      g.rotation.z = Math.atan2(at.x - MIDDLE, BLADE.pivot - at.y) * (1 - rest);
+      g.position.y = FLOOR + BLADE.pivot + rest * 3.3;
     });
-    spikes.forEach((g, i) => (g.position.y = FLOOR - 0.65 + spikeHeight(i, t) * 0.65));
+    spikes.forEach((g, i) => (g.position.y = FLOOR - 0.65 + spikeHeight(i, t) * 0.65 * (1 - rest)));
     crushers.forEach((g, i) => {
       const bottom = crusherBottom(i, t);
-      g.position.y = FLOOR + bottom;
-      const low = bottom < 1.6;
-      // A crusher that is down is a wall, unless you are under it (and so already caught).
-      block(i, low && Math.abs(player.z - CRUSHERS[i].z) >= CRUSHER.depth / 2);
+      g.position.y = FLOOR + THREE.MathUtils.lerp(bottom, CRUSHER.raised, rest);
+      block(i, crusherBlocks(i, t, player.z, run.done));
+      const low = !run.done && bottom < 1.6;
       if (low && !down[i] && inside(player) && Math.abs(player.z - CRUSHERS[i].z) < 9) audio.crash();
       down[i] = low;
     });
-    const rolling = logsAt(t);
+    const rolling = run.done ? [] : logsAt(t);
     logs.forEach((g, i) => {
       g.visible = i < rolling.length;
       if (!g.visible) return;
       g.position.set(MIDDLE, FLOOR + LOGS.radius, rolling[i]);
       g.rotation.x = rolling[i] / LOGS.radius;
+    });
+    // So that no log ever just appears in front of you, the next one drops out of the roof first.
+    const coming = run.done ? null : logComing(t);
+    const spare = logs[logs.length - 1]; // never rolling: there is only room for two at once
+    if (coming !== null && rolling.length < logs.length) {
+      spare.visible = true;
+      spare.position.set(MIDDLE, FLOOR + LOGS.radius + 3.3 * (1 - coming ** 2), LOGS.from);
+      spare.rotation.x = LOGS.from / LOGS.radius;
+    }
+    grates.forEach((g) => {
+      g.visible = rest > 0;
+      g.position.y = FLOOR - (1 - rest) * 0.9;
     });
   }
 
@@ -195,12 +223,15 @@ export function createGauntlet(scene: THREE.Scene, m: Materials, lights: LightSo
       blades.forEach((g, i) => (g.visible = !inTheWay(BLADES[i].z, player, eyeZ)));
       crushers.forEach((g, i) => (g.visible = !inTheWay(CRUSHERS[i].z, player, eyeZ)));
     },
+    /** For developer tests: the trap clock and the state of the run. */
+    peek: () => ({ t, ...run, walls: blocking.filter(Boolean).length }),
     reset() {
       run = newRun(run.best);
       t = grace = finished = 0;
       welcomed = false;
       clock.textContent = '';
       for (let i = 0; i < CRUSHERS.length; i++) block(i, false);
+      pose(SPAWN, 0); // every trap back where a new run expects it
     },
     update(dt: number, player: Position, lift: number): GauntletStep {
       const step: GauntletStep = {};
@@ -212,7 +243,7 @@ export function createGauntlet(scene: THREE.Scene, m: Materials, lights: LightSo
         step.message = 'Death run · reach the far end · sprint and jump the pits';
       }
       if (!inside(player)) welcomed = false;
-      pose(player);
+      pose(player, dt);
       const result = grace ? null : stepRun(run, player, lift, t, dt);
       if (result?.event === 'caught') {
         step.respawn = respawn(run);
@@ -221,14 +252,10 @@ export function createGauntlet(scene: THREE.Scene, m: Materials, lights: LightSo
         audio.hurtSound();
       } else if (result?.event === 'checkpoint') step.message = 'Checkpoint';
       else if (result?.event === 'finish') {
-        step.message = `You made it · ${run.time!.toFixed(1)} seconds`;
+        step.message = `You made it · ${run.time!.toFixed(1)} seconds · the traps are still · head back`;
         finished = 6;
         step.finished = true;
         audio.checkpoint();
-        for (let i = 0; i < CRUSHERS.length; i++) block(i, false);
-        crushers.forEach((g) => (g.position.y = FLOOR + CRUSHER.raised));
-        spikes.forEach((g) => (g.position.y = FLOOR - 0.65));
-        logs.forEach((g) => (g.visible = false));
       }
       const best = run.best === null ? '' : ` · best ${run.best.toFixed(1)}s`;
       const text = run.time !== null && (!run.done || finished) ? `${run.time.toFixed(1)}s${best}` : '';

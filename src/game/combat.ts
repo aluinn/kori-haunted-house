@@ -278,7 +278,7 @@ export function strike(walls: Box[], enemies: Enemy[], from: Position, yaw: numb
 }
 
 /** A spot in the same room to ambush from, mostly to the side or behind. */
-export function ambushPoint(world: Collision, player: Position, yaw: number, random: () => number = Math.random): Position | null {
+export function ambushPoint(world: Collision, player: Position, yaw: number, random: () => number = Math.random, others: Enemy[] = []): Position | null {
   const room = roomAt(player.x, player.y, player.z);
   if (room === 'Grounds') return null;
   for (let attempt = 0; attempt < 60; attempt++) {
@@ -290,6 +290,7 @@ export function ambushPoint(world: Collision, player: Position, yaw: number, ran
     if (y === null || Math.abs(y - player.y) > 0.05) continue;
     const at = { x, y, z };
     if (roomAt(x, y, z) !== room) continue;
+    if (others.some((e) => e.state !== 'dying' && Math.abs(e.y - y) < 1 && Math.hypot(e.x - x, e.z - z) < 1)) continue; // someone is there
     const settled = move(world, at, 0.001, 0);
     if (Math.hypot(settled.x - x, settled.z - z) > 0.05) continue; // inside furniture or a wall
     if (canSee(world.solids, at, player)) return at;
