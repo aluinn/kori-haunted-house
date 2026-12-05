@@ -233,7 +233,6 @@ a.big { display: block; text-decoration: none; }
 #quality { display: flex; flex-direction: column; }
 #quality .big[aria-checked="true"] { color: #ffd36a; }
 #quality .big[aria-checked="true"]::after { content: ' ●'; position: static; font-size: 12px; color: #ffd36a; }
-#quality-note { min-height: 2.6em; font-size: 15px; font-style: italic; color: var(--bone); }
 #fps { position: absolute; top: 4px; left: 50%; translate: -50% 0; margin: 0; font-size: 13px; letter-spacing: 0.1em; color: #9fe39f; font-variant-numeric: tabular-nums; }
 /* the game's own messages would show through it */
 body:has(#graphics.over-game:not([hidden])) #game-ui > :not(#fps) { visibility: hidden; }

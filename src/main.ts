@@ -5,7 +5,7 @@ import { SHOP_URL } from './config';
 import type { Studio } from './character/studio';
 import type { Game } from './game/game';
 import { loadImage, playIntro } from './intro/intro';
-import { QUALITIES, type Quality } from './graphics';
+import { QUALITIES } from './graphics';
 import { quality, saveSettings, settings } from './settings';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -173,12 +173,6 @@ window.addEventListener('keydown', (e) => {
 });
 
 // ---------- graphics ----------
-const NOTES: Record<Quality, string> = {
-  low: 'For basic laptops',
-  medium: 'A balance of looks and speed',
-  high: 'For most gaming laptops and Macs',
-  ultra: 'The best the game can look · needs a strong computer',
-};
 const graphicsScreen = $('graphics');
 const showFps = $<HTMLInputElement>('show-fps');
 let graphicsFrom: HTMLElement = menu; // the screen to go back to
@@ -188,7 +182,6 @@ function markQuality() {
   for (const button of graphicsScreen.querySelectorAll<HTMLElement>('[data-quality]')) {
     button.setAttribute('aria-checked', String(button.dataset.quality === chosen));
   }
-  $('quality-note').textContent = NOTES[chosen] + (settings.quality ? '' : ' · chosen for this device');
   showFps.checked = settings.showFps;
 }
 
